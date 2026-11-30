@@ -77,6 +77,26 @@
                 </button>
             </div>
 
+                        <!-- PLAYLIST UI -->
+            <div id="playlist-ui" style="display: none;">
+                <div class="pl-head">
+                    <div class="pl-heading">
+                        <div id="pl-title" class="pl-title"></div>
+                        <div id="pl-sub" class="pl-sub"></div>
+                    </div>
+                    <button type="button" id="pl-toggle-all" class="pl-toggle">Select all</button>
+                </div>
+
+                <div id="pl-list" class="pl-list" role="group" aria-label="Playlist videos"></div>
+
+                <p class="section-label">Select Output Format</p>
+                <div id="pl-quality" class="quality-grid"></div>
+
+                <button id="pl-download-btn" class="btn-primary" onclick="triggerPlaylistDownload()">
+                    Download
+                </button>
+            </div>
+
             <!-- Progress is shown in the Downloads drawer, so this just returns to step 1. -->
             <button class="btn-secondary cancel-btn" onclick="resetToPhase2()">
                 Cancel

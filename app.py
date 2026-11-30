@@ -379,6 +379,7 @@ def upsert_download_history(task):
         'format_id': task.get('format_id'),
         'image_url': task.get('image_url'),
         'cache_key': task.get('cache_key'),
+        'playlist': task.get('playlist'),
         'status': str(task.get('status') or 'starting'),
         'percent': str(task.get('percent') or '0%'),
         'overall_percent': str(task.get('overall_percent') or task.get('percent') or '0%'),
@@ -1107,6 +1108,97 @@ class SubtitleAwareLogger:
 
 
 
+PLAYLIST_LIMIT = 300
+# Only real playlist / channel extractors become a picker. Multi-item posts
+# (Instagram, Twitter, TikTok slideshows ...) keep using the old video/gallery path.
+PLAYLIST_EXTRACTOR_SUFFIXES = (
+    'tab', 'playlist', 'set', 'album', 'channel', 'user', 'showcase', 'series',
+)
+UNAVAILABLE_ENTRY_TITLES = {
+    '[private video]', '[deleted video]', '[unavailable video]', '[hidden video]',
+}
+
+
+def _playlist_entry_thumbnail(entry):
+    """Pick a small thumbnail from a flat playlist entry."""
+    if entry.get('thumbnail'):
+        return str(entry['thumbnail'])
+    chosen = ''
+    for thumb in entry.get('thumbnails') or []:
+        link = thumb.get('url') if isinstance(thumb, dict) else None
+        if not link:
+            continue
+        width = (thumb.get('width') or 0) if isinstance(thumb, dict) else 0
+        if not chosen or 100 <= width <= 480:
+            chosen = link
+    return chosen
+
+
+def make_playlist_data(url, info):
+    """Return picker data for a real playlist, or None for anything else."""
+    if not isinstance(info, dict) or info.get('_type') != 'playlist':
+        return None
+
+    extractor = str(info.get('extractor_key') or '').lower()
+    if not extractor.endswith(PLAYLIST_EXTRACTOR_SUFFIXES):
+        return None
+
+    raw_entries = [e for e in (info.get('entries') or []) if isinstance(e, dict)]
+    entries = []
+    skipped = 0
+
+    for entry in raw_entries:
+        # Channel pages list tabs (Videos, Shorts ...) as nested playlists; skip those.
+        if entry.get('_type') == 'playlist' or str(entry.get('ie_key') or '').lower() == 'youtubetab':
+            continue
+
+        title = str(entry.get('title') or '').strip()
+        if title.lower() in UNAVAILABLE_ENTRY_TITLES:
+            skipped += 1
+            continue
+
+        link = entry.get('webpage_url') or entry.get('url')
+        if not link and entry.get('id') and 'youtube' in extractor:
+            link = f"https://www.youtube.com/watch?v={entry['id']}"
+        if not link or not str(link).startswith(('http://', 'https://')):
+            skipped += 1
+            continue
+
+        try:
+            duration = int(entry.get('duration') or 0)
+        except (TypeError, ValueError):
+            duration = 0
+
+        entries.append({
+            'id': str(entry.get('id') or link),
+            'url': str(link),
+            'title': title or 'Untitled video',
+            'duration': duration,
+            'thumbnail': _playlist_entry_thumbnail(entry),
+        })
+
+    if not entries:
+        return None
+
+    total = info.get('playlist_count') or len(raw_entries)
+    try:
+        truncated = int(total) > len(raw_entries)
+    except (TypeError, ValueError):
+        truncated = False
+
+    return {
+        'type': 'playlist',
+        'original_url': url,
+        'title': info.get('title') or 'Playlist',
+        'uploader': info.get('uploader') or info.get('channel') or '',
+        'thumbnail': entries[0]['thumbnail'],
+        'count': len(entries),
+        'skipped': skipped,
+        'truncated': truncated,
+        'entries': entries,
+    }
+
+
 @app.route('/api/inspect', methods=['POST'])
 def api_inspect():
     """Automatically inspect video URLs and fall back to image galleries."""
@@ -1126,6 +1218,8 @@ def api_inspect():
     try:
         opts = get_base_opts()
         opts['skip_download'] = True
+        opts['extract_flat'] = 'in_playlist'   # list playlists quickly, single videos unaffected
+        opts['playlistend'] = PLAYLIST_LIMIT
 
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -1135,6 +1229,12 @@ def api_inspect():
         print(f'[Inspect] yt-dlp could not inspect URL: {strip_ansi(ytdlp_error)}')
         if classify_error(ytdlp_error)['code'] in ('offline', 'timeout', 'connection') and not is_online():
             return jsonify({'success': False, 'code': 'offline', 'error': ERROR_MESSAGES['offline']}), 503
+
+    # Real playlists / channel tabs go to the picker.
+    playlist_data = make_playlist_data(url, info)
+    if playlist_data:
+        update_url_history(url, playlist_data['title'], 0, playlist_data['thumbnail'])
+        return jsonify({'success': True, 'data': playlist_data})
 
     # A successful metadata response may still have no video formats.
     video_formats = []
@@ -1474,7 +1574,9 @@ def download_gallery_image(url, format_id, image_url=None):
                 image_number = 1
 
             filename = f'Image_{image_number}_{task_id[:8]}{extension}'
-            filepath = os.path.join(CONFIG['download_dir'], filename)
+            images_dir = os.path.join(CONFIG['download_dir'], 'Images')
+            os.makedirs(images_dir, exist_ok=True)
+            filepath = os.path.join(images_dir, filename)
 
             with open(filepath, 'wb') as output:
                 shutil.copyfileobj(response, output)
@@ -1482,7 +1584,7 @@ def download_gallery_image(url, format_id, image_url=None):
         if not os.path.isfile(filepath) or os.path.getsize(filepath) == 0:
             raise RuntimeError('The downloaded image file is empty.')
 
-        return task_id, filename
+        return task_id, os.path.join('Images', filename)
 
     except Exception:
         try:
@@ -1492,6 +1594,44 @@ def download_gallery_image(url, format_id, image_url=None):
             pass
         raise
 
+
+
+WINDOWS_RESERVED_NAMES = {
+    'con', 'prn', 'aux', 'nul',
+    *(f'com{n}' for n in range(1, 10)),
+    *(f'lpt{n}' for n in range(1, 10)),
+}
+
+
+def playlist_folder_name(value):
+    """Safe single folder name from a playlist title ('' means: no playlist folder)."""
+    import re
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '_', str(value or '')).strip()
+    name = re.sub(r'\s+', ' ', name)[:80].strip(' .')
+    if not name or name.lower() in WINDOWS_RESERVED_NAMES:
+        return ''
+    return name
+
+
+def inherited_playlist(cache_key):
+    """Playlist folder of an earlier failed/stopped attempt of this same download (for retry)."""
+    try:
+        for record in _read_json_list(DOWNLOAD_HISTORY_FILE):
+            if (record.get('cache_key') == cache_key
+                    and str(record.get('status')) in ('failed', 'error', 'cancelled', 'interrupted')):
+                return playlist_folder_name(record.get('playlist'))
+    except Exception:
+        pass
+    return ''
+
+
+def is_next_in_queue(task_id):
+    """True when this task is the oldest one still waiting in the queue."""
+    with TASKS_LOCK:
+        for other_id, other in TASKS.items():
+            if other.get('status') == 'queued' and not other.get('cancelled'):
+                return other_id == task_id
+    return True
 
 
 @app.route('/api/download', methods=['POST'])
@@ -1552,7 +1692,7 @@ def api_download():
 
             with TASKS_LOCK:
                 TASKS[task_id].update({
-                    'title': filename,
+                    'title': os.path.basename(filename),
                     'status': 'completed',
                     'percent': '100%',
                     'overall_percent': '100%',
@@ -1604,7 +1744,8 @@ def api_download():
 
     with TASKS_LOCK:
         TASKS[task_id] = {
-            'task_id': task_id, 'cache_key': cache_key, 'url': url, 'title': url, 'mode': str(mode or 'video'),
+            'task_id': task_id, 'cache_key': cache_key, 'url': url, 'title': str(data.get('title') or url)[:200], 'mode': str(mode or 'video'),
+            'playlist': playlist_folder_name(data.get('playlist')) or inherited_playlist(cache_key),
             'height': height, 'format_id': format_id,
             'status': 'starting' if slot_acquired else 'queued',
             'percent': '0%', 'overall_percent': '0%', 'progress_floor': 0.0, 'subtitles_embedded': False, 'error': None,
@@ -1622,9 +1763,14 @@ def api_download():
         subtitle_logger = SubtitleAwareLogger()
         try:
             if not slot_held:
-                while not DOWNLOAD_SLOTS.acquire(timeout=0.25):
+                while True:
                     if task_cancel_requested(task_id):
                         raise DownloadCancelled('Download cancelled while waiting in the queue.')
+                    if is_next_in_queue(task_id):
+                        if DOWNLOAD_SLOTS.acquire(timeout=0.25):
+                            break
+                    else:
+                        time.sleep(0.25)
                 slot_held = True
 
             raise_if_cancelled(task_id)
@@ -1684,6 +1830,12 @@ def api_download():
                     )
                 opts['merge_output_format'] = 'mp4'
 
+            out_dir = os.path.join(CONFIG['download_dir'], 'Audio' if mode == 'mp3' else 'Video')
+            task_playlist = TASKS[task_id].get('playlist') or ''
+            if task_playlist:
+                out_dir = os.path.join(out_dir, task_playlist)
+            os.makedirs(out_dir, exist_ok=True)
+
             temp_cache_dir = os.path.join(CONFIG['download_dir'], '.beans')
             task_temp_dir = os.path.join(temp_cache_dir, cache_key)
             nonlocal_paths['task_temp_dir'] = task_temp_dir
@@ -1720,7 +1872,7 @@ def api_download():
 
             opts.update({
                 'outtmpl': '%(title)s.%(ext)s',
-                'paths': {'home': CONFIG['download_dir'], 'temp': task_temp_dir},
+                'paths': {'home': out_dir, 'temp': task_temp_dir},
                 'progress_hooks': [hook],
             })
 
@@ -1740,7 +1892,7 @@ def api_download():
             base_name = safe_title
             final_name = f'{base_name}.{preferred_extension}'
             counter = 1
-            while any(os.path.exists(os.path.join(CONFIG['download_dir'], f'{base_name}.{ext}'))
+            while any(os.path.exists(os.path.join(out_dir, f'{base_name}.{ext}'))
                       for ext in ('mp4', 'mkv', 'webm', 'mov', 'm4v', 'flv', 'mp3')):
                 base_name = f'{safe_title} ({counter})'
                 final_name = f'{base_name}.{preferred_extension}'
@@ -1788,7 +1940,7 @@ def api_download():
 
                 retry_opts = dict(opts)
                 retry_opts.update({
-                    'paths': {'home': CONFIG['download_dir'], 'temp': retry_dir},
+                    'paths': {'home': out_dir, 'temp': retry_dir},
                     'continuedl': False,
                 })
 
@@ -1801,10 +1953,10 @@ def api_download():
             allowed_media_exts = {'.mp4', '.mkv', '.webm', '.mov', '.m4v', '.flv'}
             if mode == 'mp3':
                 allowed_media_exts = {'.mp3'}
-            expected_path = os.path.join(CONFIG['download_dir'], final_name)
+            expected_path = os.path.join(out_dir, final_name)
             media_candidates = []
-            for filename in os.listdir(CONFIG['download_dir']):
-                full_path = os.path.join(CONFIG['download_dir'], filename)
+            for filename in os.listdir(out_dir):
+                full_path = os.path.join(out_dir, filename)
                 stem, extension = os.path.splitext(filename)
                 if (os.path.isfile(full_path)
                         and stem.startswith(base_name)
@@ -1885,7 +2037,7 @@ def api_download():
                 raise_if_cancelled(task_id)
                 nonlocal_paths['end_status'] = 'completed'
                 nonlocal_paths['end_error'] = None
-                nonlocal_paths['end_filename'] = os.path.basename(final_path)
+                nonlocal_paths['end_filename'] = os.path.relpath(final_path, CONFIG['download_dir'])
                 nonlocal_paths['end_subtitle_notice'] = subtitle_notice
 
         except Exception as exc:
@@ -1896,7 +2048,7 @@ def api_download():
             nonlocal_paths['end_status'] = 'cancelled' if cancelled else 'failed'
             nonlocal_paths['end_error'] = 'Download cancelled by user.' if cancelled else str(exc)
             nonlocal_paths['end_filename'] = (
-                os.path.basename(final_path) if (cancelled and media_download_complete and final_path) else None
+                os.path.relpath(final_path, CONFIG['download_dir']) if (cancelled and media_download_complete and final_path) else None
             )
             # Do not delete output files or anything under .beans on cancellation/failure.
             # yt-dlp's .part and completed component files are intentionally resumable.

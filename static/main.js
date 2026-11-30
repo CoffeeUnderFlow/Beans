@@ -159,10 +159,13 @@ $('inspect-form')?.addEventListener('submit', async e => {
 /* ---------- Step 2: render ---------- */
 
 const renderDashboard = media => {
-    const isImg = media.formats?.[0]?.format_id?.startsWith('image_');
-    $('video-ui').style.display = isImg ? 'none' : 'block';
+    const isPlaylist = media.type === 'playlist';
+    const isImg = !isPlaylist && media.formats?.[0]?.format_id?.startsWith('image_');
+    $('video-ui').style.display = (!isPlaylist && !isImg) ? 'block' : 'none';
     $('image-ui').style.display = isImg ? 'block' : 'none';
-    if (isImg) renderImageUI(media.formats || []);
+    $('playlist-ui').style.display = isPlaylist ? 'block' : 'none';
+    if (isPlaylist) renderPlaylistUI(media);
+    else if (isImg) renderImageUI(media.formats || []);
     else renderVideoUI(media);
 };
 
@@ -172,8 +175,16 @@ const selectPill = (el, mode, height) => {
     selectedFormat = { mode, height };
 };
 
+const showImage = (img, src) => {
+    img.classList.add('is-loading');
+    img.removeAttribute('src');
+    img.onload = img.onerror = () => img.classList.remove('is-loading');
+    if (src) img.src = src;
+    else img.classList.remove('is-loading');
+};
+
 const renderVideoUI = media => {
-    $('meta-thumb').src = media.thumbnail || '';
+    showImage($('meta-thumb'), media.thumbnail);
     $('meta-title').textContent = media.title || 'Unknown Title';
     $('meta-duration').textContent = `Duration: ${formatDuration(media.duration)}`;
 
@@ -279,10 +290,166 @@ const renderImageUI = formats => {
     $('carousel-next').style.visibility = visibility;
     $('carousel-prev').onclick = () => currentImageIndex > 0 && updateCarousel(currentImageIndex - 1);
     $('carousel-next').onclick = () => currentImageIndex < imageGallery.length - 1 && updateCarousel(currentImageIndex + 1);
+    const carousel = $('carousel-main-img');
+    carousel.classList.add('is-loading');
+    carousel.removeAttribute('src');
+    carousel.onload = carousel.onerror = () => carousel.classList.remove('is-loading');
 
     updateCarousel(0);
     renderImageGrid();
 };
+
+/* ---------- Playlist ---------- */
+
+let playlistEntries = [];
+let selectedPlaylist = new Set();
+let playlistFormat = { mode: 'video', height: null };
+let playlistTitle = '';
+
+const PLAYLIST_QUALITIES = [
+    { label: 'Best', mode: 'video', height: null },
+    { label: '1080p', mode: 'video', height: 1080 },
+    { label: '720p', mode: 'video', height: 720 },
+    { label: '480p', mode: 'video', height: 480 },
+    { label: '360p', mode: 'video', height: 360 },
+    { label: 'Audio (MP3 + Cover)', mode: 'mp3', height: null, audio: true },
+];
+
+const updatePlaylistControls = () => {
+    const count = selectedPlaylist.size;
+    const btn = $('pl-download-btn');
+    btn.textContent = count ? `Download ${count} video${count > 1 ? 's' : ''}` : 'Select a video to download';
+    btn.disabled = !count;
+    $('pl-toggle-all').textContent = count === playlistEntries.length ? 'Clear all' : 'Select all';
+};
+
+const setPlaylistRow = (row, index, on) => {
+    if (on) selectedPlaylist.add(index);
+    else selectedPlaylist.delete(index);
+    row.classList.toggle('on', on);
+    row.setAttribute('aria-checked', String(on));
+};
+
+const renderPlaylistUI = media => {
+    playlistEntries = media.entries || [];
+    selectedPlaylist = new Set(playlistEntries.map((_, i) => i));   // everything ticked by default
+    playlistFormat = { mode: 'video', height: null };
+
+     playlistTitle = media.title || 'Playlist';
+    $('pl-title').textContent = playlistTitle;
+    const bits = [`${media.count} video${media.count === 1 ? '' : 's'}`];
+    if (media.uploader) bits.push(media.uploader);
+    if (media.truncated) bits.push('first 300 shown');
+    if (media.skipped) bits.push(`${media.skipped} unavailable hidden`);
+    $('pl-sub').textContent = bits.join(' · ');
+
+    const list = $('pl-list');
+    list.innerHTML = '';
+    list.scrollTop = 0;
+
+    playlistEntries.forEach((entry, i) => {
+        const row = document.createElement('div');
+        row.className = 'pl-row on';
+        row.setAttribute('role', 'checkbox');
+        row.setAttribute('aria-checked', 'true');
+        row.tabIndex = 0;
+
+        const check = document.createElement('span');
+        check.className = 'pl-check';
+
+        const thumb = document.createElement('img');
+        thumb.className = 'pl-thumb';
+        thumb.loading = 'lazy';
+        thumb.alt = '';
+        if (entry.thumbnail) thumb.src = entry.thumbnail;
+
+        const text = document.createElement('div');
+        text.className = 'pl-text';
+        const title = document.createElement('div');
+        title.className = 'pl-row-title';
+        title.textContent = entry.title;
+        const meta = document.createElement('div');
+        meta.className = 'pl-row-meta';
+        meta.textContent = `${i + 1}${entry.duration ? ' · ' + formatDuration(entry.duration) : ''}`;
+        text.append(title, meta);
+
+        row.append(check, thumb, text);
+
+        const toggle = () => {
+            setPlaylistRow(row, i, !selectedPlaylist.has(i));
+            updatePlaylistControls();
+        };
+        row.onclick = toggle;
+        row.onkeydown = e => {
+            if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault();
+                toggle();
+            }
+        };
+        list.appendChild(row);
+    });
+
+    $('pl-toggle-all').onclick = () => {
+        const selectAll = selectedPlaylist.size !== playlistEntries.length;
+        list.querySelectorAll('.pl-row').forEach((row, i) => setPlaylistRow(row, i, selectAll));
+        updatePlaylistControls();
+    };
+
+    const grid = $('pl-quality');
+    grid.innerHTML = '';
+    PLAYLIST_QUALITIES.forEach((q, index) => {
+        const pill = document.createElement('div');
+        pill.className = `pill-btn${q.audio ? ' audio' : ''}${index === 0 ? ' active' : ''}`;
+        pill.textContent = q.label;
+        pill.onclick = () => {
+            grid.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+            pill.classList.add('active');
+            playlistFormat = { mode: q.mode, height: q.height };
+        };
+        grid.appendChild(pill);
+    });
+
+    updatePlaylistControls();
+};
+
+// Each ticked video becomes a normal download; the server runs two at a time and queues the rest.
+const triggerPlaylistDownload = async () => {
+    clearError();
+    const items = Array.from(selectedPlaylist).sort((a, b) => a - b).map(i => playlistEntries[i]);
+    if (!items.length) {
+        showError('No videos selected.');
+        return;
+    }
+
+    const format = { ...playlistFormat };
+    const folder = playlistTitle;
+    resetToPhase2();
+    openDownloadsDrawer();
+
+    let failed = 0;
+    let duplicates = 0;
+    for (const item of items) {
+        try {
+            const response = await fetch('/api/download', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: item.url, title: item.title, mode: format.mode, height: format.height, playlist: folder })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.success) {
+                if (response.status === 409) duplicates++;
+                else failed++;
+            }
+        } catch {
+            failed++;
+        }
+    }
+
+    if (failed) window.beansToast?.(`${failed} video${failed > 1 ? 's' : ''} couldn't be added.`, 'error', 7000);
+    else if (duplicates) window.beansToast?.(`${duplicates} already in your downloads.`);
+};
+
+
 
 /* ---------- Start downloads ----------
    The server accepts the task and returns immediately. Progress, cancel and
