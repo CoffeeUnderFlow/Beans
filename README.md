@@ -26,7 +26,7 @@
 
 ## Download
 
-Get **BeansExtractor_Setup.exe** from the [latest release](https://github.com/CoffeeUnderFlow/Beans-Extractor/releases/latest) and run it. It installs for the current user only (no administrator rights needed) and includes everything the app needs, including FFmpeg.
+Get **BeansExtractor_Setup.exe** from the [latest release](https://github.com/CoffeeUnderFlow/Beans/releases/latest) and run it. It installs for the current user only (no administrator rights needed) and includes everything the app needs, including FFmpeg.
 
 Requires Windows 10 or 11 (64-bit).
 
