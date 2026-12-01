@@ -2,6 +2,16 @@
 
 import os
 import sys
+import time
+import uuid
+import threading
+import subprocess
+import shutil
+import urllib.request
+import json
+import hashlib
+from pathlib import Path
+import webview
 
 # Helper mode: the installed .exe also runs gallery-dl (see extract_images).
 # This must stay at the very top, before any other startup code, so the helper
@@ -17,17 +27,6 @@ if len(sys.argv) > 1 and sys.argv[1] == '--gallery-dl':
     sys.argv = ['gallery-dl'] + sys.argv[2:]
     import gallery_dl
     sys.exit(gallery_dl.main())
-
-import time
-import uuid
-import threading
-import subprocess
-import shutil
-import urllib.request
-import json
-import hashlib
-from pathlib import Path
-import webview
 
 # ---- Downloader engine (yt-dlp) override ------------------------------------
 # A newer yt-dlp wheel in ENGINE_DIR is loaded instead of the bundled one.
@@ -603,7 +602,6 @@ def api_restart():
 
 
 ALLOWED_HOSTS = {'127.0.0.1:5000', 'localhost:5000'}
-
 
 @app.before_request
 def reject_foreign_requests():
