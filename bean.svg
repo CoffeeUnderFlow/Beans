@@ -1,27 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="1024" height="1024">
-<rect width="200" height="200" rx="44" fill="#c58018"/>
-<g transform="translate(100 100) scale(1.12) translate(-102 -108)"><path fill="#000000" fill-rule="evenodd" d="
-    M 62,48
-    C 76,47 96,47 110,48
-    C 130,50 138,63 136,78
-    C 134,90 124,98 113,103
-    C 129,106 142,118 142,135
-    C 142,155 123,167 96,168
-    C 82,169 70,168 62,166
-    C 67,148 70,126 70,107
-    C 70,87 67,66 62,48
-    Z
-    M 87,108
-    C 94,108 112,96 119,83
-    C 124,74 120,68 112,70
-    C 101,73 86,87 82,99
-    C 80,105 82,108 87,108
-    Z
-    M 85,151
-    C 95,151 114,137 120,122
-    C 124,113 119,107 110,110
-    C 98,114 84,129 80,141
-    C 78,147 80,151 85,151
-    Z
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    
+    <linearGradient id="bean-bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F69C0E" />
+      <stop offset="55%" stop-color="#EA8B04" />
+      <stop offset="100%" stop-color="#D97A00" />
+    </linearGradient>
+
+    
+    <linearGradient id="bean-rim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFC247" stop-opacity="0.75" />
+      <stop offset="100%" stop-color="#B86200" stop-opacity="0.35" />
+    </linearGradient>
+  </defs>
+
+  
+  <rect x="0" y="0" width="256" height="256" rx="52" ry="52" fill="url(#bean-bg)" />
+  <rect x="1.5" y="1.5" width="253" height="253" rx="50.5" ry="50.5" fill="none" stroke="url(#bean-rim)" stroke-width="3" />
+
+  
+  <path fill="#0D0D0D" fill-rule="evenodd" d="
+    M 72 44
+    C 102 42 132 42 150 47
+    C 172 53 182 69 180 90
+    C 178 108 164 120 144 127
+    C 172 133 188 151 186 175
+    C 184 198 163 213 130 216
+    C 109 218 88 217 72 214
+    C 86 160 86 98 72 44 Z
+
+    M 148 76
+    C 138 72 120 82 108 98
+    C 96 113 94 127 103 131
+    C 112 135 131 124 143 108
+    C 155 93 157 80 148 76 Z
+
+    M 150 138
+    C 140 134 120 146 107 163
+    C 94 180 92 195 102 199
+    C 112 203 132 191 145 174
+    C 158 157 160 142 150 138 Z
   " />
-</g></svg>
+</svg>
