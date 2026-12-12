@@ -424,9 +424,10 @@ class DownloadCancelled(Exception):
 
 
 def task_cancel_requested(task_id):
-    event = CANCEL_EVENTS.get(task_id)
-    task = TASKS.get(task_id, {})
-    return bool((event and event.is_set()) or task.get('cancelled'))
+    with TASKS_LOCK:
+        event = CANCEL_EVENTS.get(task_id)
+        task = TASKS.get(task_id, {})
+        return bool((event and event.is_set()) or task.get('cancelled'))
 
 
 def raise_if_cancelled(task_id):
@@ -603,6 +604,20 @@ def api_restart():
 
 ALLOWED_HOSTS = {'127.0.0.1:5000', 'localhost:5000'}
 
+
+def pick_free_port(preferred=5000):
+    """Use the preferred port when it is free, otherwise any free local port."""
+    import socket as _sock
+    for candidate in (preferred, 0):
+        with _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM) as probe:
+            try:
+                probe.bind(('127.0.0.1', candidate))
+                return probe.getsockname()[1]
+            except OSError:
+                continue
+    return preferred
+
+
 @app.before_request
 def reject_foreign_requests():
     if request.host not in ALLOWED_HOSTS:
@@ -738,7 +753,6 @@ def get_base_opts():
     """Return clean, unauthenticated options. No browser extraction."""
     opts = {
         'noplaylist': True,
-        'nocheckcertificate': True,
         'socket_timeout': 15,
         # Match yt-dlp CLI's resumable .part behavior.
         'continuedl': True,
@@ -753,7 +767,7 @@ def get_base_opts():
     return opts
     
 
-def extract_images(url):
+def extract_images(url, job=None):
     """Extract image URLs with gallery-dl, excluding obvious video streams."""
     from urllib.parse import urlsplit, parse_qs
 
@@ -777,17 +791,23 @@ def extract_images(url):
         command.extend(['--cookies', COOKIE_PATH])
 
     try:
-        result = subprocess.run(
+        process = subprocess.Popen(
             command,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding='utf-8',
-            errors='replace',
-            timeout=120,
-            check=False
+            errors='replace'
         )
-    except subprocess.TimeoutExpired:
-        raise RuntimeError('Image extraction timed out after 120 seconds.')
+        if job is not None:
+            job['process'] = process   # lets the Stop button terminate it
+        try:
+            out_text, err_text = process.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+            raise RuntimeError('Image extraction timed out after 120 seconds.')
+        result = subprocess.CompletedProcess(command, process.returncode, out_text, err_text)
     except OSError as exc:
         raise RuntimeError(f'Could not start gallery-dl: {exc}')
 
@@ -931,6 +951,10 @@ def find_selected_subtitle_track(info, preferred_language):
     automatic = info.get('automatic_captions') or info.get('automatic_subtitles') or {}
     automatic_code = resolve_subtitle_language(automatic, preferred_language)
     if automatic_code:
+        # Prefer the original-language track ('en-orig'); the translated copy ('en') is often refused.
+        original_code = f"{str(automatic_code).split('-', 1)[0]}-orig"
+        if original_code in automatic:
+            automatic_code = original_code
         return {'source': 'automatic', 'code': automatic_code}
     return None
 
@@ -1197,6 +1221,19 @@ def make_playlist_data(url, info):
     }
 
 
+INSPECT_TIMEOUT = 60  # seconds before a link lookup gives up
+INSPECT_JOBS = {}
+
+
+def _terminate_inspect_process(job):
+    process = job.get('process')
+    if process and process.poll() is None:
+        try:
+            process.terminate()
+        except OSError:
+            pass
+
+
 @app.route('/api/inspect', methods=['POST'])
 def api_inspect():
     """Automatically inspect video URLs and fall back to image galleries."""
@@ -1208,6 +1245,68 @@ def api_inspect():
             'success': False,
             'error': 'Please provide a URL.'
         }), 400
+
+    job_id = str(data.get('request_id') or uuid.uuid4())[:64]
+    job = {'cancel': threading.Event(), 'done': threading.Event(), 'process': None, 'response': None}
+    INSPECT_JOBS[job_id] = job
+
+    def run():
+        try:
+            with app.app_context():
+                job['response'] = _inspect_url(url, job)
+        except Exception as exc:  # never leave the page waiting
+            print(f'[Inspect] Unexpected error: {exc}')
+            with app.app_context():
+                job['response'] = (jsonify({'success': False, 'error': "Couldn't read this link."}), 500)
+        finally:
+            job['done'].set()
+
+    threading.Thread(target=run, daemon=True).start()
+
+    deadline = time.time() + INSPECT_TIMEOUT
+    try:
+        while not job['done'].wait(0.2):
+            if job['cancel'].is_set():
+                _terminate_inspect_process(job)
+                return jsonify({'success': False, 'cancelled': True, 'error': 'Stopped.'}), 499
+            if time.time() > deadline:
+                job['cancel'].set()
+                _terminate_inspect_process(job)
+                return jsonify({
+                    'success': False,
+                    'code': 'timeout',
+                    'error': 'This is taking too long. Check the link or try again.'
+                }), 504
+        return job['response']
+    finally:
+        INSPECT_JOBS.pop(job_id, None)
+
+
+@app.route('/api/inspect/cancel', methods=['POST'])
+def api_inspect_cancel():
+    """Stop waiting for a link lookup that is still running."""
+    data = request.get_json(silent=True) or {}
+    job = INSPECT_JOBS.get(str(data.get('request_id') or '')[:64])
+    if job:
+        job['cancel'].set()
+        _terminate_inspect_process(job)
+    return jsonify({'success': True})
+
+
+@app.route('/api/active-count', methods=['GET'])
+def api_active_count():
+    """How many downloads are running or waiting (used to warn before a restart)."""
+    with TASKS_LOCK:
+        count = sum(1 for task in TASKS.values() if task.get('status') not in TERMINAL_TASK_STATUSES)
+    return jsonify({'success': True, 'count': count})
+
+
+def _inspect_url(url, job):
+    """Look up one link (yt-dlp first, then gallery-dl). Returns a Flask response."""
+    def update_url_history(*args, **kwargs):
+        # A lookup that was stopped must not appear in the link history.
+        if not job['cancel'].is_set():
+            globals()['update_url_history'](*args, **kwargs)
 
     info = None
     ytdlp_error = None
@@ -1256,7 +1355,7 @@ def api_inspect():
     # usable video formats.
     if not video_formats:
         try:
-            images = extract_images(url)
+            images = extract_images(url, job)
 
             if images:
                 gallery_data = make_image_gallery_data(
@@ -1407,6 +1506,12 @@ def api_settings():
         'config': CONFIG
     })
 
+
+
+@app.route('/api/cookies/status', methods=['GET'])
+def api_cookies_status():
+    """Tell the Settings page whether a cookies file is saved."""
+    return jsonify({'success': True, 'has_cookies': os.path.isfile(COOKIE_PATH)})
 
 
 @app.route('/api/cookies', methods=['POST', 'DELETE'])
@@ -1728,6 +1833,9 @@ def api_download():
     # Reuse the exact same .beans folder for the same URL + selected output parameters.
     # Task IDs are deliberately NOT part of this key, so a cancelled download can resume.
     cache_key = make_download_cache_key(url, mode, height, format_id)
+    task_id = str(uuid.uuid4())
+
+    # One lock covers the duplicate check and the insertion, so a double click cannot start twice.
     with TASKS_LOCK:
         for other in TASKS.values():
             if (other.get('cache_key') == cache_key
@@ -1736,11 +1844,8 @@ def api_download():
                     'success': False,
                     'error': 'This media is already being downloaded with the same settings.'
                 }), 409
-    task_id = str(uuid.uuid4())
-    # Reserve one of the two download slots immediately, or accept this task into the queue.
-    slot_acquired = DOWNLOAD_SLOTS.acquire(blocking=False)
-
-    with TASKS_LOCK:
+        # Reserve one of the two download slots immediately, or accept this task into the queue.
+        slot_acquired = DOWNLOAD_SLOTS.acquire(blocking=False)
         TASKS[task_id] = {
             'task_id': task_id, 'cache_key': cache_key, 'url': url, 'title': str(data.get('title') or url)[:200], 'mode': str(mode or 'video'),
             'playlist': playlist_folder_name(data.get('playlist')) or inherited_playlist(cache_key),
@@ -2102,7 +2207,10 @@ def api_download():
 @app.route('/api/progress/<task_id>')
 def api_progress(task_id):
     """Return current status and percentage of a running task to the frontend."""
-    return jsonify(TASKS.get(task_id)) if task_id in TASKS else (jsonify({'error': 'Task not found'}), 404)
+    with TASKS_LOCK:
+        task = TASKS.get(task_id)
+        snapshot = dict(task) if task else None
+    return jsonify(snapshot) if snapshot else (jsonify({'error': 'Task not found'}), 404)
 
 
 # 11. ==============================         FILE SERVING           ==========================================
@@ -2110,7 +2218,8 @@ def api_progress(task_id):
 @app.route('/api/serve/<task_id>')
 def api_serve(task_id):
     """Serve completed download file to the client as an attachment."""
-    task = TASKS.get(task_id)
+    with TASKS_LOCK:
+        task = dict(TASKS.get(task_id) or {})
 
     if not task or task.get('status') != 'completed':
         return "File not found or expired", 404
@@ -2273,7 +2382,10 @@ def api_reveal_download(task_id):
     with HISTORY_LOCK:
         records = _read_json_list(DOWNLOAD_HISTORY_FILE)
     record = next((item for item in records if item.get('task_id') == task_id), None)
-    filename = (record or {}).get('filename')
+    with TASKS_LOCK:
+        live = TASKS.get(task_id)
+        live_name = live.get('filename') if live and live.get('status') == 'completed' else None
+    filename = live_name or (record or {}).get('filename')
     if not filename:
         return jsonify({'success': False, 'error': 'No completed filename is recorded for this task.'}), 404
     download_dir = os.path.abspath(CONFIG['download_dir'])
@@ -2319,10 +2431,14 @@ if __name__ == '__main__':
                     break
             time.sleep(0.1)
 
+    PORT = pick_free_port()
+    ALLOWED_HOSTS.clear()
+    ALLOWED_HOSTS.update({f'127.0.0.1:{PORT}', f'localhost:{PORT}'})
+
     flask_thread = threading.Thread(
         target=lambda: app.run(
             host='127.0.0.1',
-            port=5000,
+            port=PORT,
             debug=False,
             use_reloader=False
         ),
@@ -2333,14 +2449,14 @@ if __name__ == '__main__':
     import socket
     for _ in range(50):
         try:
-            with socket.create_connection(('127.0.0.1', 5000), timeout=0.2):
+            with socket.create_connection(('127.0.0.1', PORT), timeout=0.2):
                 break
         except OSError:
             time.sleep(0.1)
 
     window = webview.create_window(
         'Beans Extractor',
-        'http://127.0.0.1:5000',
+        f'http://127.0.0.1:{PORT}',
         width=1024,
         height=768,
         resizable=True

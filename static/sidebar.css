@@ -186,7 +186,7 @@ textarea:focus-visible,
 .beans-offline[hidden] { display: none; }
 
 /* Information tooltip */
-.beans-info-tooltip { position: relative; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex-shrink: 0; border-radius: 6px; color: var(--text-muted); cursor: help; }
+.beans-info-tooltip { position: relative; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex-shrink: 0; border-radius: 6px; color: var(--text-muted); cursor: pointer; }
 .beans-info-tooltip:hover,
 .beans-info-tooltip:focus-visible { background: var(--ctrl-bg-hover); color: var(--text-main); }
 .beans-tooltip-text { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 10; visibility: hidden; padding: 7px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-card); box-shadow: 0 8px 20px rgba(0, 0, 0, .35); color: var(--text-main); font-size: 12px; font-weight: 400; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s; }
@@ -242,6 +242,10 @@ textarea:focus-visible,
 
 .beans-icon-button { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 44px; border: 0; border-radius: 12px; background: var(--bg-input); color: var(--text-muted); cursor: pointer; transition: background .15s, color .15s; }
 .beans-icon-button:hover { background: var(--accent-tint); color: var(--accent); }
+
+.beans-settings-button.is-done, .beans-settings-button.is-done:disabled { background: color-mix(in srgb, #22c55e 20%, transparent); color: #22c55e; opacity: 1; cursor: default; }
+.beans-danger-btn { color: var(--error-text); }
+.beans-danger-btn[hidden] { display: none; }
 
 /* iOS-style switch (shared by theme + subtitles) */
 .beans-theme-switch,
@@ -323,7 +327,7 @@ textarea:focus-visible,
 .beans-download-item.is-queued .beans-download-item-meta { color: var(--text-muted); }
 
 /* ⓘ info icon (uses the shared [data-tip] tooltip) */
-.beans-info { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; padding: 0; vertical-align: -4px; border: 0; border-radius: 50%; background: transparent; color: var(--text-muted); cursor: help; transition: color .15s; }
+.beans-info { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; padding: 0; vertical-align: -4px; border: 0; border-radius: 50%; background: transparent; color: var(--text-muted); cursor: pointer; transition: color .15s; }
 .beans-info svg { width: 15px; height: 15px; }
 .beans-info:hover,
 .beans-info:focus-visible { color: var(--text-main); outline: none; }
@@ -421,3 +425,7 @@ textarea:focus-visible,
   #settings-modal .beans-modal-content { width: 100%; height: calc(100vh - 24px); padding: 18px; }
   .beans-tooltip-text { max-width: 75vw; white-space: normal; }
 }
+
+.beans-restart-btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 0; border-radius: 999px; background: var(--ctrl-bg); color: var(--text-main); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; transition: background .15s; }
+.beans-restart-btn:hover { background: var(--ctrl-bg-hover); }
+.beans-restart-btn svg { color: var(--text-muted); }

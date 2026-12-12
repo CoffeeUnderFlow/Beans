@@ -22,7 +22,7 @@
         <nav class="beans-sidebar-actions" aria-label="Main navigation">
 
             <button id="beans-home-button" class="beans-nav-button active"
-                    type="button" aria-current="page">
+                    type="button" title="Home"  aria-current="page">
                 <span class="beans-nav-icon">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -35,7 +35,7 @@
             </button>
 
             <button id="beans-downloads-button" class="beans-nav-button"
-                    type="button">
+                    type="button" title="Downloads">
                 <span class="beans-nav-icon">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -52,7 +52,7 @@
             </button>
 
             <button id="beans-url-history-button" class="beans-nav-button"
-                    type="button">
+                    type="button" title="History">
                 <span class="beans-nav-icon">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -89,7 +89,7 @@
         <!-- Sidebar Footer -->
         <div class="beans-sidebar-bottom">
             <button id="beans-settings-button" class="beans-nav-button"
-                    type="button">
+                    type="button" title="Settings">
                 <span class="beans-nav-icon">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -99,6 +99,12 @@
                     </svg>
                 </span>
                 <span class="beans-nav-label">Settings</span>
+            </button>
+                        <button id="beans-restart-button" class="beans-nav-button" type="button" title="Restart" onclick="restartApp()">
+                <span class="beans-nav-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+                </span>
+                <span class="beans-nav-label">Restart app</span>
             </button>
         </div>
 
@@ -270,6 +276,7 @@
                     <button type="button" id="beans-choose-cookies" class="beans-settings-button">Choose file…</button>
                     <span id="cookie-file-name" class="beans-file-name">No file chosen</span>
                     <button id="beans-upload-cookies" class="beans-settings-button" type="button" onclick="uploadCookiesFile()">Upload</button>
+<button id="beans-remove-cookies" class="beans-settings-button beans-danger-btn" type="button" onclick="removeCookiesFile()" hidden>Remove</button>
                 </div>
                 <span id="cookie-upload-status" role="status"></span>
             </div>

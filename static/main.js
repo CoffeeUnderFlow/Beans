@@ -68,6 +68,50 @@ const formatDuration = value => {
         : `${m}:${String(s).padStart(2, '0')}`;
 };
 
+/* In-app confirm dialog: await beansConfirm({ title, message, confirmText, danger }) → true/false */
+const beansConfirm = ({ title = 'Are you sure?', message = '', confirmText = 'Confirm', cancelText = 'Cancel', danger = false } = {}) =>
+    new Promise(resolve => {
+        const prevFocus = document.activeElement;
+        const wrap = document.createElement('div');
+        wrap.className = 'beans-confirm-backdrop';
+        wrap.innerHTML = `
+            <div class="beans-confirm" role="alertdialog" aria-modal="true" aria-labelledby="beans-confirm-title">
+                <h4 id="beans-confirm-title"></h4>
+                <p></p>
+                <div class="beans-confirm-actions">
+                    <button type="button" class="beans-settings-button" data-act="no"></button>
+                    <button type="button" class="beans-confirm-ok" data-act="yes"></button>
+                </div>
+            </div>`;
+        wrap.querySelector('h4').textContent = title;
+        wrap.querySelector('p').textContent = message;
+        wrap.querySelector('[data-act="no"]').textContent = cancelText;
+        const ok = wrap.querySelector('[data-act="yes"]');
+        ok.textContent = confirmText;
+        if (danger) ok.classList.add('is-danger');
+
+        const close = result => {
+            document.removeEventListener('keydown', onKey, true);
+            wrap.classList.add('is-leaving');
+            setTimeout(() => wrap.remove(), 120);
+            prevFocus?.focus?.();
+            resolve(result);
+        };
+        const onKey = e => {
+            if (e.key === 'Escape') { e.stopPropagation(); close(false); }
+            if (e.key === 'Enter') { e.preventDefault(); close(true); }
+        };
+        wrap.addEventListener('click', e => {
+            if (e.target === wrap) close(false);
+            const act = e.target.closest('[data-act]')?.dataset.act;
+            if (act) close(act === 'yes');
+        });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(wrap);
+        ok.focus();
+    });
+window.beansConfirm = beansConfirm;
+
 /* ---------- Connection status ----------
    The browser's online flag can say "online" on a dead wifi, so the backend is asked as well. */
 
@@ -92,10 +136,30 @@ window.addEventListener('offline', markOffline);
 window.addEventListener('online', checkOnline);
 if (navigator.onLine === false) markOffline();
 
-/* ---------- Step 1: inspect URL ---------- */
+/* ---------- Step 1: inspect URL (with Stop) ---------- */
+
+let inspectController = null;
+let inspectId = null;
+
+const stopInspect = () => {
+    if (!inspectController) return;
+    fetch('/api/inspect/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request_id: inspectId })
+    }).catch(() => {});
+    inspectController.abort();
+};
+
+// ✕ button next to the Extract pill (and Esc) stops the lookup.
+$('inspect-stop')?.addEventListener('click', stopInspect);
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && inspectController) stopInspect();
+});
 
 $('inspect-form')?.addEventListener('submit', async e => {
     e.preventDefault();
+    if (inspectController) return;
     clearError();
 
     const input = $('url-input');
@@ -103,31 +167,27 @@ $('inspect-form')?.addEventListener('submit', async e => {
     const btn = $('inspect-btn');
 
     if (!url) {
-        showError('Paste a link first.');
+        showError('Please enter a media URL.');
         return;
     }
 
-    if (navigator.onLine === false) {
-        markOffline();
-        showError('No internet connection. Check your network and try again.');
-        return;
-    }
+    inspectId = (window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    inspectController = new AbortController();
 
     if (btn) {
         btn.disabled = true;
         $('btn-text').style.display = 'none';
         $('btn-loader').style.display = 'flex';
     }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 60000);
+    $('inspect-stop').hidden = false;
+    if (input) input.readOnly = true;
 
     try {
         const response = await fetch('/api/inspect', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url }),
-            signal: controller.signal
+            body: JSON.stringify({ url, request_id: inspectId }),
+            signal: inspectController.signal
         });
         const data = await getJsonResponse(response);
         if (!data.success || !data.data) throw new Error(data.error || 'Failed to extract metadata.');
@@ -138,21 +198,19 @@ $('inspect-form')?.addEventListener('submit', async e => {
         $('phase-3').style.display = 'block';
         renderDashboard(activeMedia);
     } catch (err) {
+        if (err.name === 'AbortError') return;   // stopped by the user: nothing to report
         console.error('[Inspect] Error:', err);
-        if (err.name === 'AbortError') {
-            showError('This is taking too long. Check your connection and try again.');
-        } else {
-            if (err.code === 'offline') markOffline();
-            showError(err.message || 'Failed to contact engine.');
-        }
+        showError(err.message || 'Failed to contact engine.');
         input?.select();
     } finally {
-        clearTimeout(timer);
+        inspectController = null;
         if (btn) {
             btn.disabled = false;
-            $('btn-text').style.display = 'inline';
+            $('btn-text').style.display = '';
             $('btn-loader').style.display = 'none';
         }
+        $('inspect-stop').hidden = true;
+        if (input) input.readOnly = false;
     }
 });
 
@@ -227,7 +285,7 @@ const renderVideoUI = media => {
 const updateCarousel = idx => {
     if (!imageGallery[idx]) return;
     currentImageIndex = idx;
-    $('carousel-main-img').src = imageGallery[idx].url;
+    showImage($('carousel-main-img'), imageGallery[idx].url);
     $('carousel-prev').disabled = idx === 0;
     $('carousel-next').disabled = idx === imageGallery.length - 1;
 };
@@ -290,11 +348,6 @@ const renderImageUI = formats => {
     $('carousel-next').style.visibility = visibility;
     $('carousel-prev').onclick = () => currentImageIndex > 0 && updateCarousel(currentImageIndex - 1);
     $('carousel-next').onclick = () => currentImageIndex < imageGallery.length - 1 && updateCarousel(currentImageIndex + 1);
-    const carousel = $('carousel-main-img');
-    carousel.classList.add('is-loading');
-    carousel.removeAttribute('src');
-    carousel.onload = carousel.onerror = () => carousel.classList.remove('is-loading');
-
     updateCarousel(0);
     renderImageGrid();
 };
@@ -335,7 +388,7 @@ const renderPlaylistUI = media => {
     selectedPlaylist = new Set(playlistEntries.map((_, i) => i));   // everything ticked by default
     playlistFormat = { mode: 'video', height: null };
 
-     playlistTitle = media.title || 'Playlist';
+    playlistTitle = media.title || 'Playlist';
     $('pl-title').textContent = playlistTitle;
     const bits = [`${media.count} video${media.count === 1 ? '' : 's'}`];
     if (media.uploader) bits.push(media.uploader);
@@ -448,7 +501,6 @@ const triggerPlaylistDownload = async () => {
     if (failed) window.beansToast?.(`${failed} video${failed > 1 ? 's' : ''} couldn't be added.`, 'error', 7000);
     else if (duplicates) window.beansToast?.(`${duplicates} already in your downloads.`);
 };
-
 
 
 /* ---------- Start downloads ----------
@@ -616,6 +668,7 @@ const openSettingsModal = async () => {
     }
 
     updateSubtitleLanguageVisibility();
+    refreshCookieState();
     $('settings-modal').style.display = 'flex';
     if (loadError) showError(loadError);
 };
@@ -657,19 +710,37 @@ const saveSettings = async () => {
     }
 };
 
+/* cookies */
+
+const setCookieState = (has) => {
+    const up = $('beans-upload-cookies'), rm = $('beans-remove-cookies'), name = $('cookie-file-name');
+    if (up) {
+        up.textContent = has ? 'Uploaded' : 'Upload';
+        up.classList.toggle('is-done', has);
+        up.disabled = has;
+    }
+    if (rm) rm.hidden = !has;
+    if (has && name) { name.textContent = 'Cookies file saved'; name.classList.add('has-file'); }
+    if (!has && name) { name.textContent = 'No file chosen'; name.classList.remove('has-file'); }
+    if (!has && $('setting-cookies-file')) $('setting-cookies-file').value = '';
+};
+
+const refreshCookieState = async () => {
+    try {
+        const data = await (await fetch('/api/cookies/status', { cache: 'no-store' })).json();
+        setCookieState(Boolean(data.has_cookies));
+    } catch { /* keep current state */ }
+};
+
 const uploadCookiesFile = async () => {
     const fileInput = $('setting-cookies-file');
     const status = $('cookie-upload-status');
-    const setStatus = (text, color) => {
-        status.textContent = text;
-        status.style.color = color;
-    };
+    const setStatus = (text, color) => { status.textContent = text; status.style.color = color; };
 
     if (!fileInput.files.length) {
         setStatus('Please select a cookies.txt file first.', 'var(--error-text)');
         return;
     }
-
     const formData = new FormData();
     formData.append('file', fileInput.files[0]);
 
@@ -677,10 +748,25 @@ const uploadCookiesFile = async () => {
         const response = await fetch('/api/cookies', { method: 'POST', body: formData });
         const data = await getJsonResponse(response);
         if (!data.success) throw new Error(data.error || 'Upload failed.');
-        setStatus('Uploaded successfully!', 'var(--success)');
+        status.textContent = '';
+        setCookieState(true);
     } catch (err) {
         console.error('Cookie upload error', err);
         setStatus(`Upload failed: ${err.message}`, 'var(--error-text)');
+    }
+};
+
+const removeCookiesFile = async () => {
+    const status = $('cookie-upload-status');
+    if (!await beansConfirm({ title: 'Remove cookies file?', message: 'Sites that need sign-in will stop working until you upload it again.', confirmText: 'Remove', danger: true })) return;
+    try {
+        const data = await getJsonResponse(await fetch('/api/cookies', { method: 'DELETE' }));
+        if (!data.success) throw new Error(data.error || 'Could not remove the file.');
+        status.textContent = '';
+        setCookieState(false);
+    } catch (err) {
+        status.textContent = `Remove failed: ${err.message}`;
+        status.style.color = 'var(--error-text)';
     }
 };
 
@@ -711,3 +797,22 @@ window.closeSettingsModal = closeSettingsModal;
 window.saveSettings = saveSettings;
 window.selectFolder = selectFolder;
 window.uploadCookiesFile = uploadCookiesFile;
+window.removeCookiesFile = removeCookiesFile;
+
+// Restart button
+const restartApp = async () => {
+    let busy = 0;
+    try { busy = (await (await fetch('/api/active-count', { cache: 'no-store' })).json()).count || 0; } catch { /* ignore */ }
+    const yes = await beansConfirm({
+        title: 'Restart Beans Extractor?',
+        message: busy
+            ? `${busy} download${busy > 1 ? 's are' : ' is'} still running and will be stopped.`
+            : 'The app will close and open again.',
+        confirmText: 'Restart',
+        danger: busy > 0
+    });
+    if (!yes) return;
+    window.beansToast?.('Restarting…');
+    try { await fetch('/api/restart', { method: 'POST' }); } catch { /* the app is closing */ }
+};
+window.restartApp = restartApp;

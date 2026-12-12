@@ -111,24 +111,44 @@
 
   const hideTip = () => tipEl.classList.remove('show');
 
+    // ⓘ icons (and "why it failed") open on click; other labels still show on hover.
+  const CLICK_TIP = '.beans-info[data-tip], [aria-label="Why it failed"][data-tip]';
+  let tipOwner = null;
+
   document.addEventListener('mouseover', event => {
+    if (tipOwner) return;
     const anchor = event.target.closest?.('[data-tip]');
-    if (anchor) showTip(anchor);
+    if (anchor && !anchor.matches(CLICK_TIP)) showTip(anchor);
     else hideTip();
+  });
+  document.addEventListener('click', event => {
+    const anchor = event.target.closest?.(CLICK_TIP);
+    if (anchor) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (tipOwner === anchor) { tipOwner = null; hideTip(); }
+      else { tipOwner = anchor; showTip(anchor); }
+    } else if (tipOwner) {
+      tipOwner = null;
+      hideTip();
+    }
+  }, true);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && tipOwner) { tipOwner = null; hideTip(); }
   });
   document.addEventListener('focusin', event => {
     const anchor = event.target.closest?.('[data-tip]');
-    if (anchor) showTip(anchor);
+    if (anchor && !anchor.matches(CLICK_TIP) && !tipOwner) showTip(anchor);
   });
-  document.addEventListener('focusout', hideTip);
-  document.addEventListener('scroll', hideTip, true);
+  document.addEventListener('focusout', () => { if (!tipOwner) hideTip(); });
+  document.addEventListener('scroll', () => { tipOwner = null; hideTip(); }, true);
 
   // Re-render only when the markup changed, so hover states are not reset every poll.
   function setHtml(element, html) {
     if (!element || element.dataset.html === html) return false;
     element.dataset.html = html;
     element.innerHTML = html;
-    hideTip();
+    tipOwner = null; hideTip();
     return true;
   }
 
@@ -253,7 +273,12 @@
   // Relaunch the app (the server exits and starts a fresh copy). Warns if downloads are running.
   async function restartApp() {
     const running = lastDownloads.filter(item => !isTerminal(item)).length;
-    if (running && !confirm(`${running} download${running > 1 ? 's are' : ' is'} still in progress and will stop. Restart anyway?`)) return;
+        if (!await window.beansConfirm({
+      title: 'Restart Beans Extractor?',
+      message: running ? `${running} download${running > 1 ? 's are' : ' is'} still running and will be stopped.` : 'The app will close and open again.',
+      confirmText: 'Restart',
+      danger: running > 0
+    })) return;
 
     $('engine-action').disabled = true;
     $('engine-status').classList.remove('is-error');
@@ -275,7 +300,7 @@
       engineUpdate = false;
       refreshDots();
       setEngine(`Version ${result.version} downloaded. Restart Beans Extractor to use it.`, 'new', 'restart');
-      if (confirm(`Engine ${result.version} is ready. Restart Beans Extractor now to use it?`)) restartApp();
+            if (await window.beansConfirm({ title: 'Engine updated', message: `Version ${result.version} is ready. Restart now to use it?`, confirmText: 'Restart now', cancelText: 'Later' })) restartApp();
     } catch (error) {
       setEngine(error.message || 'Update failed.', 'error', 'update');
     }
@@ -358,11 +383,14 @@
     // Custom file chooser for the cookies file (the native control cannot be styled).
     const input = $('setting-cookies-file');
     $('beans-choose-cookies')?.addEventListener('click', () => input?.click());
-    input?.addEventListener('change', () => {
-      const name = $('cookie-file-name');
+        input?.addEventListener('change', () => {
       const file = input.files?.[0];
-      name.textContent = file ? file.name : 'No file chosen';
-      name.classList.toggle('has-file', Boolean(file));
+      if (!file) return;
+      const up = $('beans-upload-cookies');
+      if (up) { up.textContent = 'Upload'; up.classList.remove('is-done'); up.disabled = false; }
+      const name = $('cookie-file-name');
+      name.textContent = file.name;
+      name.classList.add('has-file');
       $('cookie-upload-status').textContent = '';
     });
   }
@@ -573,8 +601,8 @@
     analyzeUrl(item.url);
   }
 
-  async function clearUrlHistory() {
-    if (!confirm('Clear URL history? This will not delete downloaded media.')) return;
+    async function clearUrlHistory() {
+    if (!await window.beansConfirm({ title: 'Clear URL history?', message: 'Your saved links will be removed.', confirmText: 'Clear', danger: true })) return;
 
     try {
       await safeFetch('/api/history/urls', { method: 'DELETE' });
@@ -828,8 +856,8 @@
     downloadsTimer = null;
   }
 
-  async function clearDownloadHistory() {
-    if (!confirm('Clear download history? Downloaded media and resumable partial files will be kept.')) return;
+    async function clearDownloadHistory() {
+    if (!await window.beansConfirm({ title: 'Clear download history?', message: 'Downloaded media and partial files will be kept.', confirmText: 'Clear', danger: true })) return;
 
     try {
       await safeFetch('/api/history/downloads', { method: 'DELETE' });
