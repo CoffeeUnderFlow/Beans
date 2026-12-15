@@ -1,0 +1,6 @@
+- New update window with release notes; the engine update shows a "Restart" step when done
+- Stop button for slow link checks, and a Restart button in the sidebar
+- Playlists: pick videos, files go to Video, Audio and Images folders
+- New "Parallel downloads" setting (1 to 4) to run several downloads at once
+- Settings: Troubleshooting page, license links and openable license files
+- Cleaner Settings layout, dark installer and many small fixes

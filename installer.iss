@@ -1,28 +1,37 @@
+#define MyAppVersion "1.0.2"
+
 [Setup]
 AppId={{288553C3-9D4A-4ED0-BD72-F21F876B6A98}
 AppName=Beans Extractor
-AppVersion=1.0.0
+AppVersion={#MyAppVersion}
 AppPublisher=CoffeeUnderFlow
-AppPublisherURL=https://coffeeunderflow.in/
+AppPublisherURL=https://coffeeunderflow.in/beans-extractor
+AppSupportURL=https://github.com/CoffeeUnderFlow/Beans-Extractor/issues
 DefaultDirName={autopf}\Beans Extractor
 DefaultGroupName=Beans Extractor
 OutputDir=Output
-OutputBaseFilename=BeansExtractor-1.0.0-Setup
+OutputBaseFilename=BeansExtractor-{#MyAppVersion}-Setup
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\BeansExtractor.exe
+UninstallDisplayName=Beans Extractor
 CloseApplications=yes
+VersionInfoVersion={#MyAppVersion}
+VersionInfoCompany=CoffeeUnderFlow
+VersionInfoDescription=Beans Extractor Setup
+VersionInfoProductName=Beans Extractor
 
 ; --- Modern UI & Branding ---
-WizardStyle=modern
+WizardStyle=modern dynamic
 DisableWelcomePage=no
-;WizardImageFile=wizard_banner.bmp
-;WizardSmallImageFile=wizard_small.bmp
+WizardImageFileDynamicDark=wizard\wizard_banner_164.bmp,wizard\wizard_banner_192.bmp,wizard\wizard_banner_246.bmp,wizard\wizard_banner_328.bmp
+WizardImageBackColorDynamicDark=$0E0E0E
+WizardSmallImageFileDynamicDark=wizard\wizard_small_dark_55.bmp,wizard\wizard_small_dark_64.bmp,wizard\wizard_small_dark_83.bmp,wizard\wizard_small_dark_110.bmp
+WizardSmallImageBackColorDynamicDark=$202020
 WizardImageStretch=no
 
 ; Shows the GPL on an info page after the Welcome screen

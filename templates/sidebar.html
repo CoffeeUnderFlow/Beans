@@ -203,15 +203,37 @@
         <!-- ==================== PREFERENCES ==================== -->
         <div id="tab-preferences" class="beans-tab-panel active" role="tabpanel" aria-labelledby="tab-btn-preferences">
 
-            <div class="beans-settings-field">
-                <label for="beans-theme-toggle">Appearance</label>
-                <button id="beans-theme-toggle" class="beans-theme-switcher" type="button" title="Toggle theme">
-                    <span class="beans-theme-left">
-                        <span id="beans-theme-icon" class="beans-theme-icon-box" aria-hidden="true">☾</span>
-                        <span class="beans-theme-text"><strong id="beans-theme-label">Dark mode</strong></span>
-                    </span>
-                    <span class="beans-theme-switch"><i></i></span>
-                </button>
+            <div class="beans-settings-row2">
+                <div class="beans-settings-field">
+                    <label for="beans-theme-toggle">Appearance</label>
+                    <div class="beans-theme-switcher" id="beans-theme-row">
+                        <span class="beans-theme-left">
+                            <span id="beans-theme-icon" class="beans-theme-icon-box" aria-hidden="true">☾</span>
+                            <span class="beans-theme-text"><strong id="beans-theme-label">Dark mode</strong></span>
+                        </span>
+                        <button id="beans-theme-toggle" class="beans-theme-switch" type="button" role="switch" aria-checked="true" aria-label="Dark mode"><i></i></button>
+                    </div>
+                </div>
+
+                <div class="beans-settings-field">
+                    <label id="parallel-label">Parallel downloads <button type="button" class="beans-info" data-tip="How many downloads run at once. More is not always faster, and some sites limit many at a time." aria-label="More information"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button></label>
+                    <div id="setting-max-parallel" class="beans-stepper" role="spinbutton" tabindex="0"
+                         aria-labelledby="parallel-label" aria-valuemin="1" aria-valuemax="4" aria-valuenow="2" aria-valuetext="2 at a time">
+                        <button type="button" class="beans-stepper-btn" data-step="-1" aria-label="Fewer downloads at once" tabindex="-1">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="12" x2="18" y2="12"/></svg>
+                        </button>
+                        <div class="beans-stepper-mid">
+                            <div class="beans-odo" aria-hidden="true">
+                                <div class="beans-odo-strip"><span>1</span><span>2</span><span>3</span><span>4</span></div>
+                            </div>
+                            <span class="beans-stepper-read" aria-hidden="true">Balanced</span>
+                            <div class="beans-stepper-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                        </div>
+                        <button type="button" class="beans-stepper-btn" data-step="1" aria-label="More downloads at once" tabindex="-1">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="12" x2="18" y2="12"/><line x1="12" y1="6" x2="12" y2="18"/></svg>
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <div class="beans-settings-field">
@@ -316,6 +338,7 @@
             <div class="beans-group-list">
                 <a class="beans-row-link" href="https://coffeeunderflow.in/beans-extractor" target="_blank" rel="noopener noreferrer"><span>Website</span><svg class="beans-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></a>
                 <a class="beans-row-link" href="https://github.com/CoffeeUnderFlow/Beans-Extractor" target="_blank" rel="noopener noreferrer"><span>Source code</span><svg class="beans-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></a>
+                <button type="button" class="beans-row-link" data-legal="troubleshooting"><span>Troubleshooting</span><svg class="beans-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></button>
                 <a class="beans-row-link" href="https://github.com/CoffeeUnderFlow/Beans-Extractor/issues" target="_blank" rel="noopener noreferrer"><span>Report a problem</span><svg class="beans-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></a>
             </div>
         </div>
@@ -338,6 +361,23 @@
 </div>
 
 <!-- Legal texts.-->
+<template id="legal-troubleshooting">
+    <h5>A download fails or a site stops working</h5>
+    <p>Websites change often. Open Settings → About and update the downloader engine, then restart the app and try again. This fixes most problems.</p>
+    <h5>“Sign in” or “age-restricted” errors</h5>
+    <p>Some links need you to be logged in. Export your browser cookies as a .txt file, then upload it in Settings → Preferences → Cookies file.</p>
+    <h5>Nothing happens after pasting a link</h5>
+    <p>Check that the link opens in your browser and is a direct link to the video or post. Private pages and some live streams cannot be read. Use the ✕ next to the loading pill to stop a slow check and try again.</p>
+    <h5>Downloads are slow or keep failing</h5>
+    <p>Lower “Parallel downloads” in Settings → Preferences. Running many downloads at once can make some sites refuse the connection.</p>
+    <h5>I can’t find my files</h5>
+    <p>Files are saved in your download folder, sorted into Video, Audio and Images. Open the downloads panel and use the folder icon on a finished item to show it.</p>
+    <h5>The app looks stuck</h5>
+    <p>Use the Restart button in the sidebar, below Settings. Downloads in progress will be stopped.</p>
+    <h5>Still stuck?</h5>
+    <p>Use “Report a problem” and include the link (if it is public), the error message and your app version.</p>
+</template>
+
 <template id="legal-privacy">
     <p><em>Last updated: November 2026.</em></p>
     <h5>Your data stays on your computer</h5>
@@ -365,17 +405,25 @@
 </template>
 
 <template id="legal-licenses">
-    <p>Beans Extractor is free software released under the <strong>GNU General Public License, version 2</strong> (GPL-2.0). The full license text is in the LICENSE file shipped with the app and in the source repository.</p>
+    <p>Beans Extractor is free software released under the <strong><a href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener noreferrer">GNU General Public License, version 2</a></strong> (GPL-2.0). The full license text is in the LICENSE file shipped with the app and in the <a href="https://github.com/CoffeeUnderFlow/Beans-Extractor" target="_blank" rel="noopener noreferrer">source repository</a>.</p>
     <h5>Built with</h5>
     <ul>
-        <li><strong>yt-dlp</strong> — Unlicense (public domain)</li>
-        <li><strong>gallery-dl</strong> — GPL-2.0</li>
-        <li><strong>FFmpeg</strong> — LGPL / GPL, depending on the build</li>
-        <li><strong>Flask</strong> — BSD-3-Clause</li>
-        <li><strong>pywebview</strong> — BSD-3-Clause</li>
-        <li><strong>Python</strong> — PSF License</li>
+        <li><strong><a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener noreferrer">yt-dlp</a></strong> — <a href="https://unlicense.org" target="_blank" rel="noopener noreferrer">Unlicense</a> (public domain)</li>
+        <li><strong><a href="https://github.com/mikf/gallery-dl" target="_blank" rel="noopener noreferrer">gallery-dl</a></strong> — <a href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener noreferrer">GPL-2.0</a></li>
+        <li><strong><a href="https://ffmpeg.org" target="_blank" rel="noopener noreferrer">FFmpeg</a></strong> — <a href="https://ffmpeg.org/legal.html" target="_blank" rel="noopener noreferrer">LGPL / GPL</a>, depending on the build</li>
+        <li><strong><a href="https://flask.palletsprojects.com" target="_blank" rel="noopener noreferrer">Flask</a></strong> — <a href="https://opensource.org/license/bsd-3-clause" target="_blank" rel="noopener noreferrer">BSD-3-Clause</a></li>
+        <li><strong><a href="https://pywebview.flowrl.com" target="_blank" rel="noopener noreferrer">pywebview</a></strong> — <a href="https://opensource.org/license/bsd-3-clause" target="_blank" rel="noopener noreferrer">BSD-3-Clause</a></li>
+        <li><strong><a href="https://github.com/lexiforest/curl_cffi" target="_blank" rel="noopener noreferrer">curl_cffi</a></strong> — <a href="https://opensource.org/license/mit" target="_blank" rel="noopener noreferrer">MIT</a></li>
+        <li><strong><a href="https://www.python.org" target="_blank" rel="noopener noreferrer">Python</a></strong> — <a href="https://docs.python.org/3/license.html" target="_blank" rel="noopener noreferrer">PSF License</a></li>
     </ul>
     <p>Each project is the work of its own authors and is used under its own license. Source code for the bundled programs is available from their official project pages.</p>
+    <div class="license-files-wrap" hidden>
+        <h5>License files included with the app</h5>
+        <div id="license-files" class="beans-group-list"></div>
+    </div>
+    <h5>No warranty</h5>
+    <p>This program comes with <strong>no warranty</strong>, to the extent permitted by law. You may copy, change and share it under the terms of the GPL-2.0. If you share it, you must also make the source code available.</p>
+    <p><em>© 2026 CoffeeUnderFlow</em></p>
 </template>
 
 </div>

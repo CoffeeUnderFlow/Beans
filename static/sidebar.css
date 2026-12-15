@@ -198,7 +198,7 @@ textarea:focus-visible,
    ========================================================= */
 #settings-modal { position: fixed; inset: 0; z-index: 1300; display: none; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 20px; overflow-y: auto; background: rgba(0, 0, 0, .45); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
 #settings-modal > div { box-sizing: border-box; }
-#settings-modal .beans-modal-content { position: relative; z-index: 1301; display: flex; flex-direction: column; width: min(560px, 94vw); height: min(700px, 94vh); padding: 26px 28px 22px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--text-main) 8%, transparent); border-radius: 24px; background: var(--bg-card); box-shadow: var(--shadow); color: var(--text-main); }
+#settings-modal .beans-modal-content { position: relative; z-index: 1301; display: flex; flex-direction: column; width: min(560px, 94vw); height: min(722px, 96vh); padding: 26px 28px 22px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--text-main) 8%, transparent); border-radius: 24px; background: var(--bg-card); box-shadow: var(--shadow); color: var(--text-main); }
 
 .beans-modal-header,
 .beans-settings-tabs,
@@ -250,7 +250,8 @@ textarea:focus-visible,
 /* iOS-style switch (shared by theme + subtitles) */
 .beans-theme-switch,
 .me-subtitle-switch { position: relative; display: inline-block; flex: 0 0 46px; width: 46px; height: 28px; }
-.beans-theme-switch { border-radius: 999px; background: var(--accent); transition: background .25s ease; }
+.beans-theme-switch { appearance: none; -webkit-appearance: none; padding: 0; border: 0; border-radius: 999px; background: var(--accent); cursor: pointer; transition: background .25s ease; }
+.beans-theme-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .beans-theme-switch i { position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0, 0, 0, .3); transform: translateX(18px); transition: transform .25s cubic-bezier(.32, .72, 0, 1); }
 [data-theme="light"] .beans-theme-switch { background: color-mix(in srgb, var(--text-muted) 45%, transparent); }
 [data-theme="light"] .beans-theme-switch i { transform: translateX(0); }
@@ -262,8 +263,7 @@ textarea:focus-visible,
 .me-subtitle-switch input:focus-visible + .me-subtitle-slider { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Appearance row */
-.beans-theme-switcher { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--ctrl-bg); color: inherit; cursor: pointer; transition: background .15s ease; }
-.beans-theme-switcher:hover { background: var(--ctrl-bg-hover); }
+.beans-theme-switcher { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--ctrl-bg); color: inherit; cursor: default; }
 .beans-theme-left { display: flex; align-items: center; gap: 12px; text-align: left; }
 .beans-theme-icon-box { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 9px; background: var(--ctrl-bg-hover); color: var(--text-main); font-size: 1rem; }
 .beans-theme-text { display: flex; flex-direction: column; gap: 2px; }
@@ -406,6 +406,35 @@ textarea:focus-visible,
 /* Footer ⓘ in the drawer + URL history: same icon as Settings, sits at the left */
 .beans-list-footer .beans-info { margin: 0; vertical-align: baseline; }
 
+.license-files-wrap[hidden] { display: none; }
+.license-files-wrap { margin: 4px 0 8px; }
+.beans-legal-body a { color: var(--text-main); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-main) 35%, transparent); text-underline-offset: 2px; }
+.beans-legal-body a:hover { text-decoration-color: var(--accent); color: var(--accent); }
+
+/* Appearance + Parallel downloads row */
+.beans-settings-row2 { display: grid; grid-template-columns: 1.1fr 1fr; gap: 12px; align-items: stretch; }
+.beans-settings-row2 .beans-theme-switcher { flex: 1; padding: 8px 12px; min-height: 76px; }
+.beans-settings-row2 .beans-theme-icon-box { width: 28px; height: 28px; }
+
+/* Parallel downloads: odometer stepper */
+.beans-stepper { --odo-h: 30px; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex: 1; min-height: 76px; padding: 8px 8px; border-radius: 14px; background: var(--ctrl-bg); outline: none; user-select: none; transition: box-shadow .15s ease; }
+.beans-stepper:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.beans-stepper-btn { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--ctrl-bg-hover); color: var(--text-main); cursor: pointer; transition: background .15s, opacity .15s, transform .1s; }
+.beans-stepper-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text-main) 16%, transparent); }
+.beans-stepper-btn:active:not(:disabled) { transform: scale(.92); }
+.beans-stepper-btn:disabled { opacity: .35; cursor: default; }
+.beans-stepper-btn svg { width: 14px; height: 14px; }
+.beans-stepper-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.beans-odo { height: var(--odo-h); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22%, #000 78%, transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 22%, #000 78%, transparent 100%); }
+.beans-odo-strip { display: flex; flex-direction: column; transform: translateY(calc(var(--odo-h) * -1)); transition: transform .38s cubic-bezier(.3, 1.35, .5, 1); }
+.beans-odo-strip span { display: block; height: var(--odo-h); line-height: var(--odo-h); text-align: center; color: var(--text-main); font-size: 1.5rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.beans-stepper-read { min-height: 1.1em; color: var(--text-muted); font-size: .74rem; letter-spacing: .02em; transition: opacity .14s ease, transform .14s ease; }
+.beans-stepper-read.is-swapping { opacity: 0; transform: translateY(3px); }
+.beans-stepper-ticks { display: flex; gap: 4px; width: 56px; margin-top: 3px; }
+.beans-stepper-ticks i { flex: 1; height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--text-main) 14%, transparent); transition: background .25s ease; }
+.beans-stepper-ticks i.on { background: var(--accent); }
+@media (max-width: 480px) { .beans-settings-row2 { grid-template-columns: 1fr; } }
+
 /* =========================================================
    RESPONSIVE — must stay LAST so it overrides the base rules
    ========================================================= */
@@ -425,7 +454,3 @@ textarea:focus-visible,
   #settings-modal .beans-modal-content { width: 100%; height: calc(100vh - 24px); padding: 18px; }
   .beans-tooltip-text { max-width: 75vw; white-space: normal; }
 }
-
-.beans-restart-btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 0; border-radius: 999px; background: var(--ctrl-bg); color: var(--text-main); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; transition: background .15s; }
-.beans-restart-btn:hover { background: var(--ctrl-bg-hover); }
-.beans-restart-btn svg { color: var(--text-muted); }

@@ -111,7 +111,7 @@
 
   const hideTip = () => tipEl.classList.remove('show');
 
-    // ⓘ icons (and "why it failed") open on click; other labels still show on hover.
+  // ⓘ icons (and "why it failed") open on click; other labels still show on hover.
   const CLICK_TIP = '.beans-info[data-tip], [aria-label="Why it failed"][data-tip]';
   let tipOwner = null;
 
@@ -182,7 +182,7 @@
 
   /* ---------- About: legal pages, cookies chooser, updates ---------- */
 
-  const LEGAL_TITLES = { privacy: 'Privacy Policy', terms: 'Terms of Use', licenses: 'Licenses' };
+  const LEGAL_TITLES = { privacy: 'Privacy Policy', terms: 'Terms of Use', licenses: 'Licenses', troubleshooting: 'Troubleshooting' };
 
   function showLegal(key) {
     const template = $(`legal-${key}`);
@@ -190,6 +190,39 @@
     $('legal-title').textContent = LEGAL_TITLES[key] || '';
     $('legal-body').replaceChildren(template.content.cloneNode(true));
     switchSettingsTab('legal', null);
+    if (key === 'licenses') loadLicenseFiles();
+  }
+
+  // Lists the license files shipped in the install folder; clicking one opens it.
+  async function loadLicenseFiles() {
+    const box = $('license-files');
+    if (!box) return;
+    try {
+      const { files } = await safeFetch('/api/license-files');
+      if (!files?.length) return;
+      files.forEach(file => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'beans-row-link';
+        const label = document.createElement('span');
+        label.textContent = file.label;
+        row.append(label);
+        row.insertAdjacentHTML('beforeend', '<svg class="beans-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>');
+        row.addEventListener('click', async () => {
+          try {
+            await safeFetch('/api/license-files/open', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: file.name })
+            });
+          } catch (error) {
+            toast(error.message || 'Could not open the file.', 'error');
+          }
+        });
+        box.append(row);
+      });
+      box.closest('.license-files-wrap')?.removeAttribute('hidden');
+    } catch { /* not available (for example during development): section stays hidden */ }
   }
 
   function backToAbout() {
@@ -271,15 +304,16 @@
   }
 
   // Relaunch the app (the server exits and starts a fresh copy). Warns if downloads are running.
-  async function restartApp() {
+  async function restartApp(skipConfirm = false) {
     const running = lastDownloads.filter(item => !isTerminal(item)).length;
-        if (!await window.beansConfirm({
+    if ((!skipConfirm || running) && !await window.beansConfirm({
       title: 'Restart Beans Extractor?',
       message: running ? `${running} download${running > 1 ? 's are' : ' is'} still running and will be stopped.` : 'The app will close and open again.',
       confirmText: 'Restart',
       danger: running > 0
     })) return;
 
+    window.showRestarting?.();
     $('engine-action').disabled = true;
     $('engine-status').classList.remove('is-error');
     $('engine-status').textContent = 'Restarting…';
@@ -300,17 +334,317 @@
       engineUpdate = false;
       refreshDots();
       setEngine(`Version ${result.version} downloaded. Restart Beans Extractor to use it.`, 'new', 'restart');
-            if (await window.beansConfirm({ title: 'Engine updated', message: `Version ${result.version} is ready. Restart now to use it?`, confirmText: 'Restart now', cancelText: 'Later' })) restartApp();
+      if (barEl) engineReadyBar(result.version);
+      if (await window.beansConfirm({ title: 'Engine updated', message: `Version ${result.version} is ready. Restart now to use it?`, confirmText: 'Restart now', cancelText: 'Later' })) restartApp(true);
     } catch (error) {
       setEngine(error.message || 'Update failed.', 'error', 'update');
     }
   }
 
-  function dailyEngineCheck() {
-    let last = 0;
-    try { last = Number(localStorage.getItem(ENGINE_CHECKED_KEY)) || 0; } catch { /* storage unavailable */ }
-    if (Date.now() - last < ENGINE_INTERVAL_MS || navigator.onLine === false) return;
-    checkEngine(false);
+  /* ---------- Update dialog + dock chip ----------
+     Engine update: a centred dialog. It can be minimised to a chip at the bottom, never dismissed.
+     App update: the same dialog with Download / Not now. */
+  const APP_BAR_DISMISS_KEY = 'beans-app-bar-dismissed';
+  let barEl = null;          // root element while any update UI is active
+  let engineUi = null;       // { version, current, phase: avail|downloading|ready|error, message, minimized }
+  let dialogEl = null;
+  let chipEl = null;
+
+  const UPD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
+  const UPD_MIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="12" x2="18" y2="12"/></svg>';
+
+  function ensureUpdateStyles() {
+    if ($('beans-upd-style')) return;
+    const style = document.createElement('style');
+    style.id = 'beans-upd-style';
+    style.textContent = `
+.beans-upd-backdrop{position:fixed;inset:0;z-index:1100;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);opacity:0;transition:opacity .22s ease}
+.beans-upd-backdrop.show{opacity:1}
+.beans-upd{position:relative;min-height:380px;width:min(460px,100%);padding:32px 30px 26px;border:1px solid color-mix(in srgb,var(--text-main) 8%,transparent);border-radius:22px;background:var(--bg-card);box-shadow:var(--shadow);color:var(--text-main);text-align:center;transform:translateY(8px) scale(.97);transition:transform .22s ease,opacity .3s ease}
+.beans-upd-backdrop.show .beans-upd{transform:none}
+.beans-upd-backdrop.to-dock{opacity:0;transition:opacity .38s ease}
+.beans-upd-backdrop.to-dock .beans-upd{transform:translateY(42vh) scale(.25);opacity:0;transition:transform .38s cubic-bezier(.5,0,.75,0),opacity .38s ease}
+.beans-upd-icon{display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;margin-bottom:16px;border-radius:16px;background:color-mix(in srgb,var(--text-main) 8%,transparent);color:var(--text-main)}
+.beans-upd-icon svg{width:24px;height:24px}
+.beans-upd h4{margin:0 0 8px;font-size:1.1rem;font-weight:600;letter-spacing:-.01em}
+.beans-upd p{margin:0;color:var(--text-muted);font-size:.9rem;line-height:1.5}
+.beans-upd small{display:block;margin-top:6px;color:var(--text-muted);font-size:.78rem;opacity:.8}
+.beans-upd-actions{display:flex;justify-content:center;gap:10px;margin-top:24px}
+.beans-upd-btn{display:inline-flex;align-items:center;justify-content:center;min-width:120px;height:42px;padding:0 24px;border:0;border-radius:999px;background:var(--accent);color:#fff;font:inherit;font-size:.92rem;font-weight:600;text-decoration:none;cursor:pointer;transition:background .15s,opacity .15s}
+.beans-upd-btn:hover{background:var(--accent-hover)}
+.beans-upd-btn:focus,.beans-upd-btn:focus-visible{outline:none;box-shadow:none}
+.beans-upd-btn:disabled{opacity:.55;cursor:default}
+.beans-upd-btn .loader-dots{gap:6px}
+.beans-upd-btn .loader-dots span{width:7px;height:7px}
+.beans-upd-btn:disabled:hover{background:var(--accent)}
+.beans-upd-btn.is-quiet{background:color-mix(in srgb,var(--text-main) 10%,transparent);color:var(--text-main)}
+.beans-upd-btn.is-quiet:hover{background:color-mix(in srgb,var(--text-main) 16%,transparent)}
+.beans-upd-news{margin-top:20px;padding:14px 16px;border-radius:14px;background:color-mix(in srgb,var(--text-main) 5%,transparent);text-align:left}
+.beans-upd-news h5{margin:0 0 8px;color:var(--text-muted);font-size:.7rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.beans-upd-news ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.beans-upd-news li{position:relative;padding-left:16px;color:var(--text-main);font-size:.86rem;line-height:1.4}
+.beans-upd-news li::before{content:'';position:absolute;left:3px;top:.55em;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.beans-upd-news a{display:inline-block;margin-top:10px;color:var(--text-muted);font-size:.8rem;text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--text-muted) 40%,transparent)}
+.beans-upd-news a:hover{color:var(--text-main)}
+.beans-upd-min{position:absolute;top:14px;right:14px;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:color-mix(in srgb,var(--text-main) 8%,transparent);color:var(--text-muted);cursor:pointer;transition:background .15s,color .15s}
+.beans-upd-min:hover{background:color-mix(in srgb,var(--text-main) 16%,transparent);color:var(--text-main)}
+.beans-upd-min svg{width:14px;height:14px}
+.beans-upd-chip{position:fixed;left:50%;bottom:18px;z-index:1100;display:inline-flex;align-items:center;gap:10px;height:40px;padding:0 18px 0 14px;border:1px solid color-mix(in srgb,var(--text-main) 10%,transparent);border-radius:999px;background:var(--bg-card);box-shadow:var(--shadow);color:var(--text-main);font:inherit;font-size:.85rem;font-weight:500;cursor:pointer;opacity:0;transform:translate(-50%,16px);transition:opacity .25s ease,transform .25s ease,background .15s}
+.beans-upd-chip.show{opacity:1;transform:translate(-50%,0)}
+.beans-upd-chip:hover{background:color-mix(in srgb,var(--text-main) 6%,var(--bg-card))}
+.beans-upd-chip i{width:8px;height:8px;border-radius:50%;background:var(--accent)}`;
+    document.head.appendChild(style);
+  }
+
+  function updRoot() {
+    ensureUpdateStyles();
+    if (!barEl) barEl = document.createElement('div');
+    if (!barEl.isConnected) document.body.appendChild(barEl);
+    return barEl;
+  }
+
+  function updClose() {
+    dialogEl?.remove(); chipEl?.remove();
+    dialogEl = chipEl = null;
+    barEl?.remove();
+    barEl = null;
+    engineUi = null;
+  }
+
+  /* One dialog: title, text, optional small line, buttons, optional minimise. */
+  function showDialog({ title, text, small, news, buttons, onMinimize, onBackdrop }) {
+    updRoot();
+    chipEl?.classList.remove('show');
+    if (!dialogEl) {
+      dialogEl = document.createElement('div');
+      dialogEl.className = 'beans-upd-backdrop';
+      barEl.appendChild(dialogEl);
+      requestAnimationFrame(() => requestAnimationFrame(() => dialogEl?.classList.add('show')));
+    }
+    const box = document.createElement('div');
+    box.className = 'beans-upd';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', title);
+    box.insertAdjacentHTML('afterbegin', `<div class="beans-upd-icon">${UPD_ICON}</div>`);
+
+    if (onMinimize) {
+      const min = document.createElement('button');
+      min.type = 'button';
+      min.className = 'beans-upd-min';
+      min.title = 'Minimize';
+      min.setAttribute('aria-label', 'Minimize');
+      min.innerHTML = UPD_MIN;
+      min.onclick = onMinimize;
+      box.appendChild(min);
+    }
+    const h = document.createElement('h4'); h.textContent = title; box.appendChild(h);
+    const p = document.createElement('p'); p.textContent = text; box.appendChild(p);
+    if (small) { const s = document.createElement('small'); s.textContent = small; box.appendChild(s); }
+
+    // "What's new": plain text only (never HTML), plus an optional link.
+    if (news && (news.items?.length || news.link)) {
+      const box2 = document.createElement('div');
+      box2.className = 'beans-upd-news';
+      const head = document.createElement('h5');
+      head.textContent = "What's new";
+      box2.appendChild(head);
+      if (news.items?.length) {
+        const list = document.createElement('ul');
+        news.items.slice(0, 6).forEach(line => {
+          const li = document.createElement('li');
+          li.textContent = String(line);
+          list.appendChild(li);
+        });
+        box2.appendChild(list);
+      }
+      if (news.link) {
+        const a = document.createElement('a');
+        a.textContent = news.link.label;
+        a.href = news.link.href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        box2.appendChild(a);
+      }
+      box.appendChild(box2);
+    }
+
+    const row = document.createElement('div');
+    row.className = 'beans-upd-actions';
+    buttons.forEach(item => {
+      const el = document.createElement(item.href ? 'a' : 'button');
+      el.className = 'beans-upd-btn' + (item.quiet ? ' is-quiet' : '');
+      el.textContent = item.label;
+      if (item.loading) {
+        el.classList.add('is-loading');
+        el.setAttribute('aria-label', item.label);
+        el.innerHTML = '<div class="loader-dots"><span></span><span></span><span></span><span></span></div>';
+      }
+      if (item.href) { el.href = item.href; el.target = '_blank'; el.rel = 'noopener noreferrer'; }
+      else { el.type = 'button'; el.disabled = Boolean(item.disabled); el.onclick = item.onClick; }
+      row.appendChild(el);
+    });
+    box.appendChild(row);
+
+    dialogEl.replaceChildren(box);
+    dialogEl.onclick = event => { if (event.target === dialogEl) onBackdrop?.(); };
+    dialogEl._escape = onBackdrop || null;
+    (box.querySelector('.beans-upd-btn:not(.is-quiet):not(:disabled)') || box.querySelector('.beans-upd-btn:not(:disabled)'))?.focus();
+  }
+
+  // Esc minimises (engine) or postpones (app). Settings keeps its own Esc handling.
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && dialogEl?._escape && $('settings-modal')?.style.display !== 'flex') dialogEl._escape();
+  });
+
+  /* ----- Engine ----- */
+
+  function engineRender() {
+    if (!engineUi) return;
+    updRoot();
+    if (engineUi.minimized) { engineChip(); return; }
+    const { phase, version, current, message } = engineUi;
+    const minimize = () => engineMinimize();
+    const news = {
+      items: ['Fixes and improvements for supported sites'],
+      link: engineUi.notesUrl ? { label: 'See full changes', href: engineUi.notesUrl } : null
+    };
+    const base = { news, onMinimize: minimize, onBackdrop: minimize };
+    if (phase === 'avail') {
+      showDialog({ ...base,
+        title: 'Downloader engine update',
+        text: `Version ${version} is available. It keeps downloads working.`,
+        small: current ? `You have ${current}` : '',
+        buttons: [{ label: 'Update', onClick: () => engineBarInstall(version) }] });
+    } else if (phase === 'downloading') {
+      showDialog({ ...base,
+        title: 'Downloading update…',
+        text: `Getting version ${version}. This takes a moment.`,
+        buttons: [{ label: 'Downloading…', disabled: true, loading: true }] });
+    } else if (phase === 'ready') {
+      showDialog({ ...base,
+        title: 'Update ready',
+        text: `Version ${version} is installed. Restart Beans Extractor to start using it.`,
+        buttons: [{ label: 'Restart', onClick: () => restartApp(true) }] });
+    } else {
+      showDialog({ ...base,
+        title: 'Update failed',
+        text: message || 'The engine update could not be downloaded.',
+        buttons: [{ label: 'Try again', onClick: () => engineBarInstall(version) }] });
+    }
+  }
+
+  function engineChipLabel() {
+    return ({ avail: 'Engine update available', downloading: 'Downloading engine…', ready: 'Restart to finish update', error: 'Engine update failed' })[engineUi.phase];
+  }
+
+  function engineChip() {
+    if (!chipEl) {
+      chipEl = document.createElement('button');
+      chipEl.type = 'button';
+      chipEl.className = 'beans-upd-chip';
+      chipEl.onclick = () => { engineUi.minimized = false; chipEl?.classList.remove('show'); engineRender(); };
+      barEl.appendChild(chipEl);
+    }
+    chipEl.innerHTML = '<i></i><span></span>';
+    chipEl.lastChild.textContent = engineChipLabel();
+    requestAnimationFrame(() => requestAnimationFrame(() => chipEl?.classList.add('show')));
+  }
+
+  function engineMinimize() {
+    if (!engineUi) return;
+    engineUi.minimized = true;
+    if (!dialogEl) { engineChip(); return; }
+    dialogEl.classList.add('to-dock');
+    const old = dialogEl;
+    dialogEl = null;
+    setTimeout(() => old.remove(), 400);
+    setTimeout(() => { if (engineUi?.minimized) engineChip(); }, 220);
+  }
+
+  function engineBar(latest, current, notesUrl) {
+    engineUi = { version: latest, current, notesUrl, phase: 'avail', minimized: false };
+    engineRender();
+  }
+
+  function engineReadyBar(version) {
+    engineUi = { ...(engineUi || {}), version, phase: 'ready', minimized: engineUi?.minimized || false };
+    engineRender();
+  }
+
+  async function engineBarInstall(latest) {
+    engineUi = { ...(engineUi || {}), version: latest, phase: 'downloading' };
+    engineRender();
+    try {
+      const result = await safeFetch('/api/engine/update', { method: 'POST' });
+      engineUpdate = false;
+      refreshDots();
+      setEngine(`Version ${result.version} downloaded. Restart Beans Extractor to use it.`, 'new', 'restart');
+      engineReadyBar(result.version);
+    } catch (error) {
+      engineUi = { ...(engineUi || {}), phase: 'error', message: error.message };
+      engineRender();
+    }
+  }
+
+  /* ----- App ----- */
+
+  function appBar(info) {
+    const later = () => {
+      try { localStorage.setItem(APP_BAR_DISMISS_KEY, info.latest); } catch { /* ignore */ }
+      if (!dialogEl) return;
+      const old = dialogEl;
+      old.classList.remove('show');
+      dialogEl = null;
+      setTimeout(() => { old.remove(); if (!engineUi) updClose(); }, 250);
+    };
+    showDialog({
+      title: 'Beans Extractor update',
+      text: `Version ${info.latest} is available.`,
+      news: {
+        items: Array.isArray(info.notes) ? info.notes : [],
+        link: info.url ? { label: 'See full release notes', href: info.url } : null
+      },
+      buttons: [
+        { label: 'Not now', quiet: true, onClick: later },
+        { label: 'Download', href: info.url }
+      ],
+      onBackdrop: later
+    });
+  }
+
+  /* ----- Startup check ----- */
+
+  async function updateBarCheck() {
+    if (navigator.onLine === false || barEl) return;
+    try {
+      // An engine that was downloaded earlier but not applied yet: ask for the restart.
+      const current = await safeFetch('/api/engine', { cache: 'no-store' });
+      if (current.pending_restart) { engineReadyBar(current.staged_version); return; }
+    } catch { /* ignore */ }
+    try {
+      const engine = await safeFetch('/api/engine/check', { cache: 'no-store' });
+      if (engine.update_available) {
+        engineUpdate = true;
+        refreshDots();
+        if (engineMode !== 'restart') setEngine(`Version ${engine.latest} is available (you have ${engine.current}).`, 'new', 'update');
+        engineBar(engine.latest, engine.current, engine.notes_url);
+        return;
+      }
+    } catch { /* offline or busy: fall through */ }
+    try {
+      const app = await safeFetch('/api/update-check', { cache: 'no-store' });
+      setUpdateUi(app);
+      if (!app.update_available || !app.url) return;
+      let dismissed = null;
+      try { dismissed = localStorage.getItem(APP_BAR_DISMISS_KEY); } catch { /* ignore */ }
+      if (dismissed !== app.latest) appBar(app);
+    } catch { /* ignore */ }
+  }
+
+  function updateBarInit() {
+    setTimeout(updateBarCheck, 4000);
+    setInterval(updateBarCheck, 6 * 60 * 60 * 1000);
   }
 
   function setUpdateUi(result) {
@@ -358,13 +692,6 @@
     }
   }
 
-  function dailyUpdateCheck() {
-    let last = 0;
-    try { last = Number(localStorage.getItem(UPDATE_CHECKED_KEY)) || 0; } catch { /* storage unavailable */ }
-    if (Date.now() - last < DAY_MS || navigator.onLine === false) return;
-    checkForUpdates(false);
-  }
-
   function initializeAbout() {
     document.querySelectorAll('[data-legal]').forEach(button => {
       button.addEventListener('click', () => showLegal(button.dataset.legal));
@@ -372,10 +699,11 @@
     $('update-check')?.addEventListener('click', () => {
       checkForUpdates(true);
       checkEngine(true);
+      updateBarCheck();
     });
     $('engine-action')?.addEventListener('click', () => {
       if (engineMode === 'update') installEngine();
-      else if (engineMode === 'restart') restartApp();
+      else if (engineMode === 'restart') restartApp(true);
       else checkEngine(true);
     });
     loadEngineInfo();
@@ -383,7 +711,7 @@
     // Custom file chooser for the cookies file (the native control cannot be styled).
     const input = $('setting-cookies-file');
     $('beans-choose-cookies')?.addEventListener('click', () => input?.click());
-        input?.addEventListener('change', () => {
+    input?.addEventListener('change', () => {
       const file = input.files?.[0];
       if (!file) return;
       const up = $('beans-upload-cookies');
@@ -517,6 +845,11 @@
 
     if (icon) icon.textContent = selected === 'dark' ? '☾' : '☀';
     if (label) label.textContent = selected === 'dark' ? 'Dark mode' : 'Light mode';
+    const toggle = $('beans-theme-toggle');
+    if (toggle) {
+      toggle.setAttribute('aria-checked', String(selected === 'dark'));
+      toggle.setAttribute('aria-label', selected === 'dark' ? 'Dark mode' : 'Light mode');
+    }
 
     if (persist) {
       safeFetch('/api/theme', {
@@ -601,7 +934,8 @@
     analyzeUrl(item.url);
   }
 
-    async function clearUrlHistory() {
+  async function clearUrlHistory() {
+    if ($('beans-url-list')?.querySelector('.beans-empty-state')) { toast('URL history is already empty.'); return; }
     if (!await window.beansConfirm({ title: 'Clear URL history?', message: 'Your saved links will be removed.', confirmText: 'Clear', danger: true })) return;
 
     try {
@@ -856,7 +1190,8 @@
     downloadsTimer = null;
   }
 
-    async function clearDownloadHistory() {
+  async function clearDownloadHistory() {
+    if (!lastDownloads.length) { toast('Download history is already empty.'); return; }
     if (!await window.beansConfirm({ title: 'Clear download history?', message: 'Downloaded media and partial files will be kept.', confirmText: 'Clear', danger: true })) return;
 
     try {
@@ -885,7 +1220,7 @@
     loadTheme();
     refreshUrlHistory();
     refreshDownloads();
-    setTimeout(() => { dailyUpdateCheck(); dailyEngineCheck(); }, 4000);
+    updateBarInit();
 
     $('inspect-form')?.addEventListener('submit', () => {
       setTimeout(refreshUrlHistory, 1600);

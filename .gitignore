@@ -21,14 +21,18 @@ venv/
 env/
 .venv/
 
-# Editor & OS Artifacts
+# Build output
+dist/
+build/
+Output/
+ffmpeg.exe
+ffprobe.exe
+
+# Editor, OS and temp files
 .vscode/
 .idea/
 .DS_Store
-Thumbs.
+Thumbs.db
 *.tmp
 *.tmp-*
-*.spec
-ffmpeg.exe
-dist/
-build/
+*.log

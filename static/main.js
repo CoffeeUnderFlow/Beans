@@ -662,6 +662,7 @@ const openSettingsModal = async () => {
         $('setting-download-dir').value = config.download_dir || '';
         $('settings-include-subtitles').checked = config.include_subtitles === true;
         $('settings-subtitle-language').value = config.subtitle_language || 'en';
+        setParallel(config.max_parallel || 2);
     } catch (err) {
         console.error('Failed to load settings', err);
         loadError = err.message || 'Failed to load settings.';
@@ -696,7 +697,8 @@ const saveSettings = async () => {
             body: JSON.stringify({
                 download_dir,
                 include_subtitles: $('settings-include-subtitles').checked === true,
-                subtitle_language: $('settings-subtitle-language').value || 'en'
+                subtitle_language: $('settings-subtitle-language').value || 'en',
+                max_parallel: parallelValue
             })
         });
         const data = await getJsonResponse(response);
@@ -708,6 +710,60 @@ const saveSettings = async () => {
     } finally {
         if (saveButton) saveButton.disabled = false;
     }
+};
+let parallelValue = 2;
+const PARALLEL_LABELS = { 1: 'Gentle', 2: 'Balanced', 3: 'Fast', 4: 'Maximum' };
+let parallelReadTimer = null;
+
+// Rolls the 1-4 digit strip, lights the ticks and swaps the readout.
+const setParallel = n => {
+    const value = Math.max(1, Math.min(4, Math.round(Number(n)) || 2));
+    const root = $('setting-max-parallel');
+    const changed = value !== parallelValue;
+    parallelValue = value;
+    if (!root) return;
+
+    root.querySelector('.beans-odo-strip').style.transform = `translateY(calc(var(--odo-h) * ${-(value - 1)}))`;
+    root.querySelectorAll('.beans-stepper-ticks i').forEach((tick, i) => tick.classList.toggle('on', i < value));
+    root.querySelector('[data-step="-1"]').disabled = value <= 1;
+    root.querySelector('[data-step="1"]').disabled = value >= 4;
+    root.setAttribute('aria-valuenow', String(value));
+    root.setAttribute('aria-valuetext', `${value} at a time, ${PARALLEL_LABELS[value]}`);
+
+    const read = root.querySelector('.beans-stepper-read');
+    clearTimeout(parallelReadTimer);
+    if (changed) {
+        read.classList.add('is-swapping');
+        parallelReadTimer = setTimeout(() => { read.textContent = PARALLEL_LABELS[value]; read.classList.remove('is-swapping'); }, 140);
+    } else {
+        read.textContent = PARALLEL_LABELS[value];
+    }
+};
+
+const initParallelStepper = () => {
+    const root = $('setting-max-parallel');
+    if (!root || root.dataset.ready) return;
+    root.dataset.ready = '1';
+
+    root.addEventListener('click', e => {
+        const btn = e.target.closest('.beans-stepper-btn');
+        if (btn) setParallel(parallelValue + Number(btn.dataset.step));
+    });
+    root.addEventListener('keydown', e => {
+        const moves = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 };
+        if (e.key in moves) { e.preventDefault(); setParallel(parallelValue + moves[e.key]); }
+        else if (e.key === 'Home') { e.preventDefault(); setParallel(1); }
+        else if (e.key === 'End') { e.preventDefault(); setParallel(4); }
+    });
+    let lastWheel = 0;
+    root.addEventListener('wheel', e => {
+        e.preventDefault();
+        const now = Date.now();
+        if (now - lastWheel < 140 || !e.deltaY) return;
+        lastWheel = now;
+        setParallel(parallelValue + (e.deltaY < 0 ? 1 : -1));
+    }, { passive: false });
+    setParallel(parallelValue);
 };
 
 /* cookies */
@@ -784,6 +840,7 @@ const selectFolder = async () => {
 };
 
 window.addEventListener('DOMContentLoaded', () => {
+    initParallelStepper();
     $('settings-include-subtitles')?.addEventListener('change', updateSubtitleLanguageVisibility);
     updateSubtitleLanguageVisibility();
 });
@@ -799,6 +856,30 @@ window.selectFolder = selectFolder;
 window.uploadCookiesFile = uploadCookiesFile;
 window.removeCookiesFile = removeCookiesFile;
 
+/* Full-screen overlay shown while the app restarts. If the window survives (plain browser),
+   it reloads itself as soon as the server is back. */
+const showRestarting = () => {
+    if ($('beans-restarting')) return;
+    const el = document.createElement('div');
+    el.id = 'beans-restarting';
+    el.className = 'beans-restarting';
+    el.setAttribute('aria-label', 'Restarting');
+    el.innerHTML = '<div class="loader-dots"><span></span><span></span><span></span><span></span></div></p>';
+    document.body.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+
+    let wentDown = false;
+    setTimeout(() => {
+        const timer = setInterval(async () => {
+            try {
+                await fetch('/api/ping', { cache: 'no-store' });
+                if (wentDown) { clearInterval(timer); location.reload(); }
+            } catch { wentDown = true; }
+        }, 700);
+    }, 1200);
+};
+window.showRestarting = showRestarting;
+
 // Restart button
 const restartApp = async () => {
     let busy = 0;
@@ -812,7 +893,7 @@ const restartApp = async () => {
         danger: busy > 0
     });
     if (!yes) return;
-    window.beansToast?.('Restarting…');
+    showRestarting();
     try { await fetch('/api/restart', { method: 'POST' }); } catch { /* the app is closing */ }
 };
 window.restartApp = restartApp;
