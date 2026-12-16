@@ -409,6 +409,8 @@ textarea:focus-visible,
 .license-files-wrap[hidden] { display: none; }
 .license-files-wrap { margin: 4px 0 8px; }
 .beans-legal-body a { color: var(--text-main); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-main) 35%, transparent); text-underline-offset: 2px; }
+.beans-legal-body a.beans-issue-btn,
+.beans-legal-body a.beans-issue-btn:hover { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--text-main); }
 .beans-legal-body a:hover { text-decoration-color: var(--accent); color: var(--accent); }
 
 /* Appearance + Parallel downloads row */

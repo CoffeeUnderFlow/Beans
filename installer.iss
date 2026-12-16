@@ -1,4 +1,4 @@
-#define MyAppVersion "1.0.2"
+#define MyAppVersion "1.0.5"
 
 [Setup]
 AppId={{288553C3-9D4A-4ED0-BD72-F21F876B6A98}
@@ -56,7 +56,7 @@ Name: "{autodesktop}\Beans Extractor"; Filename: "{app}\BeansExtractor.exe"; Tas
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Run]
-Filename: "{app}\BeansExtractor.exe"; Description: "{cm:LaunchProgram,Beans Extractor}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\BeansExtractor.exe"; Description: "{cm:LaunchProgram,Beans Extractor}"; Flags: nowait postinstall 
 
 [UninstallDelete]
 Type: files; Name: "{app}\*.log"

@@ -114,6 +114,14 @@ input::placeholder { color: var(--text-muted); user-select: none; }
 .inspect-stop { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--ctrl-bg-hover); color: var(--text-main); cursor: pointer; transition: background .15s; }
 .inspect-stop:hover { background: color-mix(in srgb, var(--text-main) 18%, transparent); }
 .inspect-stop[hidden] { display: none; }
+/* The main button keeps the same size in every state (Paste, Extract, loading dots). */
+#inspect-btn { width: 108px; height: 46px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+#inspect-btn:disabled { opacity: 1; cursor: progress; }
+#inspect-btn .loader-dots span { background-color: #fff; }
+.inspect-clear { flex: 0 0 auto; height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ctrl-bg-hover); color: var(--text-main); font-size: 14px; font-weight: 600; cursor: pointer; transition: background .15s; }
+.inspect-clear:hover { background: color-mix(in srgb, var(--text-main) 18%, transparent); }
+.inspect-clear[hidden] { display: none; }
+#url-input::selection { background: greenyellow; color: #111; }
 
 .beans-confirm-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); animation: beansConfirmFade .15s ease; }
 .beans-confirm-backdrop.is-leaving { opacity: 0; transition: opacity .12s ease; }

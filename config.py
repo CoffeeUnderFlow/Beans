@@ -19,7 +19,7 @@ from engine import *
 
 # Single source of truth for the version shown in Settings > About.
 # Keep installer.iss (AppVersion) in step with this when you release.
-APP_VERSION = '1.0.2'
+APP_VERSION = '1.0.5'
 GITHUB_REPO = 'CoffeeUnderFlow/Beans'
 UPDATE_API_URL = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 

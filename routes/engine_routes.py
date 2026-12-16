@@ -8,6 +8,7 @@ import uuid
 import threading
 import subprocess
 import shutil
+import tempfile
 import urllib.request
 import urllib.error
 import json
@@ -31,8 +32,12 @@ def _release_notes(body, limit=6, width=150):
         if line.startswith('```'):
             in_code = not in_code
             continue
+        if lines and line.startswith('#'):
+            break  # a heading after the bullets (for example "## Details") ends the short notes
         if in_code or not line or line.startswith(('---', '***', '|', '<')):
             continue
+        if line.startswith('#'):
+            continue  # skip title headings that come before the bullets
         line = re.sub(r'^(#{1,6}\s*|[-*+]\s+|\d+[.)]\s+|>\s*)', '', line)
         line = re.sub(r'!?\[([^\]]*)\]\([^)]*\)', r'\1', line)      # [text](url) -> text
         line = re.sub(r'https?://\S+', '', line)
@@ -75,6 +80,7 @@ def api_update_check():
         'update_available': _version_tuple(latest) > _version_tuple(APP_VERSION),
         'url': page,
         'notes': _release_notes(release.get('body')),
+        'installer': bool(_pick_installer(release)),
     })
 
 
@@ -196,6 +202,110 @@ def api_restart():
     threading.Thread(target=relaunch, daemon=True).start()
     return jsonify({'success': True})
 
+
+
+
+# ======================================   IN-APP APP UPDATE (download + run installer)   ======================================
+
+APP_UPDATE = {'phase': 'idle', 'percent': 0, 'message': '', 'path': None, 'version': None}
+APP_UPDATE_LOCK = threading.Lock()
+_ASSET_PREFIX = f'https://github.com/{GITHUB_REPO}/releases/download/'
+
+
+def _pick_installer(release):
+    """The release's Setup .exe, only if it is hosted on this project's GitHub releases."""
+    for asset in release.get('assets') or []:
+        name = str(asset.get('name') or '')
+        url = str(asset.get('browser_download_url') or '')
+        if name.lower().endswith('-setup.exe') and url.startswith(_ASSET_PREFIX):
+            digest = str(asset.get('digest') or '')
+            return {'name': name, 'url': url, 'size': int(asset.get('size') or 0),
+                    'sha256': digest.split(':', 1)[1].lower() if digest.startswith('sha256:') else ''}
+    return None
+
+
+def _set_app_update(**values):
+    with APP_UPDATE_LOCK:
+        APP_UPDATE.update(values)
+
+
+def _app_update_worker():
+    """Fetch the latest release again (never trust the page), then download and verify its installer."""
+    try:
+        req = urllib.request.Request(UPDATE_API_URL, headers={
+            'User-Agent': f'BeansExtractor/{APP_VERSION}', 'Accept': 'application/vnd.github+json'})
+        with urllib.request.urlopen(req, timeout=10) as response:
+            release = json.loads(response.read().decode('utf-8'))
+        version = str(release.get('tag_name') or '').lstrip('vV')
+        info = _pick_installer(release)
+        if not info or _version_tuple(version) <= _version_tuple(APP_VERSION):
+            raise ValueError('No installer is available for this update.')
+        folder = os.path.join(tempfile.gettempdir(), 'BeansExtractorUpdate')
+        os.makedirs(folder, exist_ok=True)
+        target = os.path.join(folder, os.path.basename(info['name']))
+        part = target + '.part'
+        digest = hashlib.sha256()
+        done = 0
+        dl_req = urllib.request.Request(info['url'], headers={'User-Agent': f'BeansExtractor/{APP_VERSION}'})
+        with urllib.request.urlopen(dl_req, timeout=30) as response, open(part, 'wb') as out:
+            total = int(response.headers.get('Content-Length') or info['size'] or 0)
+            while True:
+                chunk = response.read(256 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                digest.update(chunk)
+                done += len(chunk)
+                if total:
+                    _set_app_update(percent=min(99, int(done * 100 / total)))
+        if info['size'] and done != info['size']:
+            raise ValueError('The download was incomplete. Please try again.')
+        if info['sha256'] and digest.hexdigest() != info['sha256']:
+            os.remove(part)
+            raise ValueError('The downloaded file did not pass the safety check.')
+        os.replace(part, target)
+        _set_app_update(phase='ready', percent=100, path=target, version=version, message='')
+    except (OSError, ValueError, urllib.error.URLError) as exc:
+        _set_app_update(phase='error', message=str(exc) or 'The update could not be downloaded.')
+
+
+@app.route('/api/app-update/start', methods=['POST'])
+def api_app_update_start():
+    with APP_UPDATE_LOCK:
+        if APP_UPDATE['phase'] == 'downloading':
+            return jsonify({'success': True})
+        APP_UPDATE.update(phase='downloading', percent=0, message='', path=None)
+    threading.Thread(target=_app_update_worker, daemon=True).start()
+    return jsonify({'success': True})
+
+
+@app.route('/api/app-update/status')
+def api_app_update_status():
+    with APP_UPDATE_LOCK:
+        return jsonify({'success': True, 'phase': APP_UPDATE['phase'], 'percent': APP_UPDATE['percent'],
+                        'message': APP_UPDATE['message'], 'version': APP_UPDATE['version']})
+
+
+@app.route('/api/app-update/install', methods=['POST'])
+def api_app_update_install():
+    """Run the downloaded installer, then exit so it can replace the app files."""
+    with APP_UPDATE_LOCK:
+        path, phase = APP_UPDATE['path'], APP_UPDATE['phase']
+    if os.name != 'nt' or phase != 'ready' or not path or not os.path.isfile(path):
+        return jsonify({'success': False, 'error': 'The update is not ready yet.'}), 409
+
+    def launch():
+        time.sleep(0.6)
+        try:
+            subprocess.Popen([path, '/SILENT', '/SUPPRESSMSGBOXES', '/NOCANCEL', '/CLOSEAPPLICATIONS'],
+                             creationflags=0x00000008 | 0x00000200, close_fds=True)
+        except OSError as exc:
+            print(f'Installer failed to start: {exc}')
+            return
+        os._exit(0)
+
+    threading.Thread(target=launch, daemon=True).start()
+    return jsonify({'success': True})
 
 
 

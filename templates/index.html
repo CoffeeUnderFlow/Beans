@@ -26,9 +26,11 @@
                 <p class="hero-sub">Video, audio and images from almost anywhere.</p>
             </header>
             <form id="inspect-form" class="input-group">
-                <input type="text" id="url-input" placeholder="Paste video or media link..." required autofocus>
+                <input type="text" id="url-input" placeholder="Paste video or media link..." autofocus>
+                <button type="button" id="inspect-clear" class="inspect-clear" hidden>Clear</button>
+
                 <button type="submit" id="inspect-btn" class="btn-primary">
-                    <span id="btn-text">Extract</span>
+                    <span id="btn-text">Paste</span>
                     <div class="loader-dots" id="btn-loader" style="display: none;">
                         <span></span><span></span><span></span><span></span>
                     </div>

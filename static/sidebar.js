@@ -589,28 +589,88 @@
 
   /* ----- App ----- */
 
+  let appUpdatePoll = null;
+
   function appBar(info) {
-    const later = () => {
-      try { localStorage.setItem(APP_BAR_DISMISS_KEY, info.latest); } catch { /* ignore */ }
+    const news = {
+      items: Array.isArray(info.notes) ? info.notes : [],
+      link: info.url ? { label: 'See full release notes', href: info.url } : null
+    };
+    const close = remember => {
+      if (remember) { try { localStorage.setItem(APP_BAR_DISMISS_KEY, info.latest); } catch { /* ignore */ } }
       if (!dialogEl) return;
       const old = dialogEl;
       old.classList.remove('show');
       dialogEl = null;
       setTimeout(() => { old.remove(); if (!engineUi) updClose(); }, 250);
     };
-    showDialog({
-      title: 'Beans Extractor update',
+    const later = () => close(true);
+    const base = { title: 'Beans Extractor update', news };
+
+    const offer = () => showDialog({ ...base,
       text: `Version ${info.latest} is available.`,
-      news: {
-        items: Array.isArray(info.notes) ? info.notes : [],
-        link: info.url ? { label: 'See full release notes', href: info.url } : null
-      },
       buttons: [
         { label: 'Not now', quiet: true, onClick: later },
-        { label: 'Download', href: info.url }
+        info.installer
+          ? { label: 'Update', onClick: start }
+          : { label: 'Download', href: info.url }
       ],
-      onBackdrop: later
-    });
+      onBackdrop: later });
+
+    const failed = message => showDialog({ ...base,
+      text: message || 'The update could not be downloaded.',
+      buttons: [
+        { label: 'Download manually', quiet: true, href: info.url },
+        { label: 'Try again', onClick: start }
+      ],
+      onBackdrop: later });
+
+    const install = async () => {
+      const running = lastDownloads.filter(item => !isTerminal(item)).length;
+      if (running && !await window.beansConfirm({
+        title: 'Install update now?',
+        message: `${running} download${running > 1 ? 's are' : ' is'} still running and will be stopped.`,
+        confirmText: 'Install and restart', danger: true
+      })) return;
+      window.showRestarting?.();
+      try {
+        await safeFetch('/api/app-update/install', { method: 'POST' });
+      } catch (error) {
+        location.reload();
+        window.beansToast?.(error.message || 'Could not start the installer.', 'error', 7000);
+      }
+    };
+
+    const ready = () => showDialog({ ...base,
+      text: `Version ${info.latest} is ready. Beans Extractor will close, update and open again.`,
+      buttons: [
+        { label: 'Later', quiet: true, onClick: () => close(false) },
+        { label: 'Install and restart', onClick: install }
+      ],
+      onBackdrop: () => close(false) });
+
+    const downloading = percent => showDialog({ ...base,
+      text: `Downloading version ${info.latest}… ${percent}%`,
+      buttons: [{ label: 'Downloading…', disabled: true, loading: true }],
+      onBackdrop: () => close(false) });
+
+    async function start() {
+      clearInterval(appUpdatePoll);
+      downloading(0);
+      try {
+        await safeFetch('/api/app-update/start', { method: 'POST' });
+      } catch (error) { failed(error.message); return; }
+      appUpdatePoll = setInterval(async () => {
+        try {
+          const st = await safeFetch('/api/app-update/status', { cache: 'no-store' });
+          if (st.phase === 'downloading') { if (dialogEl) downloading(st.percent); }
+          else if (st.phase === 'ready') { clearInterval(appUpdatePoll); ready(); }
+          else if (st.phase === 'error') { clearInterval(appUpdatePoll); failed(st.message); }
+        } catch { /* keep polling */ }
+      }, 700);
+    }
+
+    offer();
   }
 
   /* ----- Startup check ----- */

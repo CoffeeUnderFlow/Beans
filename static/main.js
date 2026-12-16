@@ -167,7 +167,7 @@ $('inspect-form')?.addEventListener('submit', async e => {
     const btn = $('inspect-btn');
 
     if (!url) {
-        showError('Please enter a media URL.');
+        await pasteFromClipboard();   // empty field: the button acts as Paste
         return;
     }
 
@@ -181,6 +181,7 @@ $('inspect-form')?.addEventListener('submit', async e => {
     }
     $('inspect-stop').hidden = false;
     if (input) input.readOnly = true;
+    syncInspectButton();
 
     try {
         const response = await fetch('/api/inspect', {
@@ -211,6 +212,7 @@ $('inspect-form')?.addEventListener('submit', async e => {
         }
         $('inspect-stop').hidden = true;
         if (input) input.readOnly = false;
+        syncInspectButton();
     }
 });
 
@@ -225,6 +227,11 @@ const renderDashboard = media => {
     if (isPlaylist) renderPlaylistUI(media);
     else if (isImg) renderImageUI(media.formats || []);
     else renderVideoUI(media);
+};
+
+// YouTube Music links are about audio, so MP3 is preselected for them.
+const isMusicLink = url => {
+    try { return new URL(url).hostname === 'music.youtube.com'; } catch { return false; }
 };
 
 const selectPill = (el, mode, height) => {
@@ -278,6 +285,7 @@ const renderVideoUI = media => {
     }
 
     addPill('Audio·MP3', 'pill-btn audio', pill => selectPill(pill, 'mp3', null));
+    if (isMusicLink(media.original_url)) selectPill(grid.querySelector('.pill-btn.audio'), 'mp3', null);
 };
 
 /* ---------- Image gallery ---------- */
@@ -450,9 +458,12 @@ const renderPlaylistUI = media => {
 
     const grid = $('pl-quality');
     grid.innerHTML = '';
+    const music = isMusicLink(media.original_url);
     PLAYLIST_QUALITIES.forEach((q, index) => {
         const pill = document.createElement('div');
-        pill.className = `pill-btn${q.audio ? ' audio' : ''}${index === 0 ? ' active' : ''}`;
+        const preselected = music ? Boolean(q.audio) : index === 0;
+        pill.className = `pill-btn${q.audio ? ' audio' : ''}${preselected ? ' active' : ''}`;
+        if (preselected) playlistFormat = { mode: q.mode, height: q.height };
         pill.textContent = q.label;
         pill.onclick = () => {
             grid.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
@@ -597,53 +608,55 @@ const resetToPhase2 = () => {
         input.value = '';
         input.focus();
     }
+    syncInspectButton();
 };
 
-/* ---------- Paste context menu ---------- */
+/* ---------- Paste / Extract / Clear button ----------
+   Empty field: the main button says "Paste" and fills the field from the clipboard.
+   With a link in the field it says "Extract". A small ✕ clears the link (hidden while a lookup runs). */
 
-const ctx = document.createElement('div');
-ctx.className = 'context-menu';
-ctx.setAttribute('role', 'menu');
-ctx.innerHTML = '<button type="button" class="context-item" role="menuitem">Paste</button>';
-document.body.appendChild(ctx);
+// "Clear" shows only while the whole link is selected, and never during a lookup
+// (then only the ✕ Stop button sits beside the main button).
+const syncInspectButton = () => {
+    const input = $('url-input');
+    const busy = Boolean(inspectController);
+    const hasText = Boolean(input?.value.trim());
+    if (!busy) $('btn-text').textContent = hasText ? 'Extract' : 'Paste';
 
-const hideCtx = () => { ctx.style.display = 'none'; };
+    const clear = $('inspect-clear');
+    const allSelected = Boolean(input?.value) && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+    const focused = document.activeElement === input || document.activeElement === clear;
+    clear.hidden = busy || !(allSelected && focused);
+};
 
-// Like the iOS edit menu: a small capsule floating just above the pointer.
-$('url-input')?.addEventListener('contextmenu', e => {
-    e.preventDefault();
-    ctx.style.display = 'block';
-    const w = ctx.offsetWidth, h = ctx.offsetHeight;
-    let x = e.clientX - w / 2;
-    let y = e.clientY - h - 14;
-    if (y < 8) y = e.clientY + 18;
-    x = Math.max(8, Math.min(x, window.innerWidth - w - 8));
-    ctx.style.left = `${x}px`;
-    ctx.style.top = `${y}px`;
-});
-
-document.addEventListener('click', e => { if (!ctx.contains(e.target)) hideCtx(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') hideCtx(); });
-window.addEventListener('blur', hideCtx);
-
-// Paste reads the clipboard through the app itself (no browser permission prompt);
-// the browser clipboard API is only a fallback.
-ctx.addEventListener('click', async () => {
-    hideCtx();
+const pasteFromClipboard = async () => {
     const input = $('url-input');
     try {
         const data = await getJsonResponse(await fetch('/api/clipboard', { cache: 'no-store' }));
         input.value = (data.text || '').trim();
-        input.focus();
-        return;
-    } catch { /* fall back below */ }
-    try {
-        input.value = (await navigator.clipboard.readText()).trim();
-        input.focus();
     } catch {
-        showError('Could not read the clipboard. Try Ctrl+V instead.');
+        try {
+            input.value = (await navigator.clipboard.readText()).trim();
+        } catch {
+            showError('Could not read the clipboard. Try Ctrl+V instead.');
+        }
     }
+    input.focus();
+    syncInspectButton();
+};
+
+['input', 'select', 'keyup', 'mouseup', 'focus'].forEach(type => $('url-input')?.addEventListener(type, syncInspectButton));
+document.addEventListener('selectionchange', syncInspectButton);
+$('url-input')?.addEventListener('blur', () => setTimeout(syncInspectButton, 0));
+$('inspect-clear')?.addEventListener('mousedown', e => e.preventDefault());   // keep the selection while clicking
+$('inspect-clear')?.addEventListener('click', () => {
+    const input = $('url-input');
+    input.value = '';
+    clearError();
+    input.focus();
+    syncInspectButton();
 });
+
 /* ---------- Settings ---------- */
 
 const updateSubtitleLanguageVisibility = () => {
